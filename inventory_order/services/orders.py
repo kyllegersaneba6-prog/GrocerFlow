@@ -1,0 +1,308 @@
+"""User-scoped order history queries using immutable order-line snapshots."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from inventory_order.models import Order, OrderItem, Product, User
+from inventory_order.models.base import utc_now_naive
+from inventory_order.services.catalog import MAX_STORED_INTEGER
+from inventory_order.services.stock_history import record_stock_movement
+
+
+@dataclass(frozen=True, slots=True)
+class OrderHistoryItem:
+    sku: str
+    name: str
+    unit_price_centavos: int
+    quantity: int
+    line_total_centavos: int
+
+
+@dataclass(frozen=True, slots=True)
+class OrderHistoryEntry:
+    order_id: int
+    order_number: str
+    status: str
+    total_centavos: int
+    created_at: datetime
+    items: tuple[OrderHistoryItem, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AdminOrderEntry:
+    """Admin-only projection with customer identity and immutable item snapshots."""
+
+    order_id: int
+    order_number: str
+    customer_username: str
+    customer_email: str | None
+    status: str
+    total_centavos: int
+    created_at: datetime
+    updated_at: datetime
+    items: tuple[OrderHistoryItem, ...]
+
+
+class OrderNotFoundError(LookupError):
+    """Raised when an Admin references an order that no longer exists."""
+
+
+class InvalidOrderStatusError(ValueError):
+    """Raised when an order status is outside the supported workflow."""
+
+
+class OrderNotCancellableError(ValueError):
+    """Raised when an order is not pending or was already cancelled."""
+
+
+class OrderCancellationError(ValueError):
+    """Raised when the full cancellation and stock return cannot be completed."""
+
+
+ORDER_STATUSES = frozenset({"pending", "processing", "completed"})
+
+
+async def list_user_orders(
+    session: AsyncSession,
+    *,
+    user_id: int,
+) -> list[OrderHistoryEntry]:
+    """Load a user's own order history; callers must provide a DB-authenticated ID."""
+    result = await session.scalars(
+        select(Order)
+        .where(Order.user_id == user_id)
+        .order_by(Order.created_at.desc(), Order.id.desc())
+    )
+    orders = list(result.all())
+    if not orders:
+        return []
+
+    order_ids = [order.id for order in orders]
+    item_result = await session.scalars(
+        select(OrderItem)
+        .where(OrderItem.order_id.in_(order_ids))
+        .order_by(OrderItem.order_id, OrderItem.id)
+    )
+    items_by_order: dict[int, list[OrderHistoryItem]] = {
+        order_id: [] for order_id in order_ids
+    }
+    for item in item_result.all():
+        items_by_order[item.order_id].append(
+            OrderHistoryItem(
+                sku=item.sku_snapshot,
+                name=item.name_snapshot,
+                unit_price_centavos=item.unit_price_centavos,
+                quantity=item.quantity,
+                line_total_centavos=item.line_total_centavos,
+            )
+        )
+
+    return [
+        OrderHistoryEntry(
+            order_id=order.id,
+            order_number=order.order_number,
+            status="cancelled" if order.is_cancelled else order.status,
+            total_centavos=order.total_centavos,
+            created_at=order.created_at,
+            items=tuple(items_by_order[order.id]),
+        )
+        for order in orders
+    ]
+
+
+async def list_admin_orders(session: AsyncSession) -> list[AdminOrderEntry]:
+    """Load all orders for an already-authorized Admin, newest first."""
+    result = await session.execute(
+        select(Order, User)
+        .join(User, User.id == Order.user_id)
+        .order_by(Order.created_at.desc(), Order.id.desc())
+    )
+    order_customers = list(result.all())
+    if not order_customers:
+        return []
+
+    order_ids = [order.id for order, _customer in order_customers]
+    item_result = await session.scalars(
+        select(OrderItem)
+        .where(OrderItem.order_id.in_(order_ids))
+        .order_by(OrderItem.order_id, OrderItem.id)
+    )
+    items_by_order: dict[int, list[OrderHistoryItem]] = {
+        order_id: [] for order_id in order_ids
+    }
+    for item in item_result.all():
+        items_by_order[item.order_id].append(
+            OrderHistoryItem(
+                sku=item.sku_snapshot,
+                name=item.name_snapshot,
+                unit_price_centavos=item.unit_price_centavos,
+                quantity=item.quantity,
+                line_total_centavos=item.line_total_centavos,
+            )
+        )
+
+    return [
+        AdminOrderEntry(
+            order_id=order.id,
+            order_number=order.order_number,
+            customer_username=customer.username,
+            customer_email=customer.email,
+            status="cancelled" if order.is_cancelled else order.status,
+            total_centavos=order.total_centavos,
+            created_at=order.created_at,
+            updated_at=order.updated_at,
+            items=tuple(items_by_order[order.id]),
+        )
+        for order, customer in order_customers
+    ]
+
+
+async def set_order_status(
+    session: AsyncSession,
+    *,
+    order_id: int,
+    status: str,
+) -> Order:
+    """Set a supported Admin-managed status; this does not adjust inventory."""
+    if isinstance(order_id, bool) or not isinstance(order_id, int) or order_id < 1:
+        raise OrderNotFoundError("Order was not found.")
+    if not isinstance(status, str):
+        raise InvalidOrderStatusError("Choose Pending, Processing, or Completed.")
+    normalized_status = status.strip().casefold()
+    if normalized_status not in ORDER_STATUSES:
+        raise InvalidOrderStatusError("Choose Pending, Processing, or Completed.")
+    result = await session.execute(
+        update(Order)
+        .where(Order.id == order_id, Order.is_cancelled.is_(False))
+        .values(status=normalized_status, updated_at=utc_now_naive())
+    )
+    if result.rowcount != 1:
+        order = await session.get(Order, order_id, populate_existing=True)
+        if order is None:
+            raise OrderNotFoundError("Order was not found.")
+        if order.is_cancelled:
+            raise InvalidOrderStatusError("A cancelled order cannot be changed.")
+        raise OrderNotFoundError("Order was not found.")
+    order = await session.get(Order, order_id, populate_existing=True)
+    if order is None:
+        raise OrderNotFoundError("Order was not found.")
+    await session.flush()
+    return order
+
+
+async def cancel_order(
+    session: AsyncSession,
+    *,
+    order_id: int,
+    actor_user_id: int,
+    actor_username: str,
+    actor_role: str,
+    owner_user_id: int | None = None,
+) -> Order:
+    """Cancel a pending order and restore every item in the caller's transaction.
+
+    User callers must pass their own ID as ``owner_user_id``. Admin callers omit
+    it. The conditional first write serializes duplicate cancellation attempts;
+    stock and audit rows are written only after this order has been claimed.
+    """
+    if isinstance(order_id, bool) or not isinstance(order_id, int) or order_id < 1:
+        raise OrderNotFoundError("Order was not found.")
+    if (
+        isinstance(actor_user_id, bool)
+        or not isinstance(actor_user_id, int)
+        or actor_user_id < 1
+        or not isinstance(actor_username, str)
+        or not actor_username.strip()
+        or len(actor_username.strip()) > 64
+        or actor_role not in {"user", "admin"}
+    ):
+        raise OrderCancellationError("The account cancelling this order is invalid.")
+    if (actor_role == "user" and owner_user_id != actor_user_id) or (
+        actor_role == "admin" and owner_user_id is not None
+    ):
+        raise OrderCancellationError("The order cannot be cancelled by this account.")
+
+    conditions = [
+        Order.id == order_id,
+        Order.status == "pending",
+        Order.is_cancelled.is_(False),
+    ]
+    if owner_user_id is not None:
+        conditions.append(Order.user_id == owner_user_id)
+
+    cancelled_at = utc_now_naive()
+    result = await session.execute(
+        update(Order)
+        .where(*conditions)
+        .values(
+            is_cancelled=True,
+            cancelled_at=cancelled_at,
+            cancelled_by_username_snapshot=actor_username.strip(),
+            cancelled_by_role=actor_role,
+            updated_at=cancelled_at,
+        )
+    )
+    if result.rowcount != 1:
+        lookup = select(Order).where(Order.id == order_id)
+        if owner_user_id is not None:
+            lookup = lookup.where(Order.user_id == owner_user_id)
+        order = await session.scalar(lookup)
+        if order is None:
+            raise OrderNotFoundError("Order was not found.")
+        if order.is_cancelled:
+            raise OrderNotCancellableError("This order has already been cancelled.")
+        raise OrderNotCancellableError(
+            "Only pending orders can be cancelled. Processing or completed orders cannot be cancelled."
+        )
+
+    order = await session.get(Order, order_id, populate_existing=True)
+    if order is None:
+        raise OrderNotFoundError("Order was not found.")
+    item_result = await session.scalars(
+        select(OrderItem)
+        .where(OrderItem.order_id == order_id)
+        .order_by(OrderItem.product_id, OrderItem.id)
+    )
+    items = list(item_result.all())
+    if not items:
+        raise OrderCancellationError(
+            "This order has no saved items, so its stock could not be restored."
+        )
+
+    for item in items:
+        product = await session.scalar(
+            select(Product)
+            .where(Product.id == item.product_id)
+            .with_for_update()
+        )
+        if product is None:
+            raise OrderCancellationError(
+                "A product from this order could not be found. No cancellation changes were saved."
+            )
+        stock_before = product.stock
+        if stock_before > MAX_STORED_INTEGER - item.quantity:
+            raise OrderCancellationError(
+                "Stock could not be restored safely. No cancellation changes were saved."
+            )
+        stock_after = stock_before + item.quantity
+        product.stock = stock_after
+        await record_stock_movement(
+            session,
+            product=product,
+            stock_before=stock_before,
+            stock_after=stock_after,
+            reason=f"Cancelled order {order.order_number}; returned to stock",
+            movement_type="adjustment",
+            actor_user_id=actor_user_id,
+            actor_username=actor_username.strip(),
+            order_id=order.id,
+            order_number=order.order_number,
+        )
+
+    await session.flush()
+    return order

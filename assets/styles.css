@@ -1,0 +1,275 @@
+/* Small global accessibility and presentation layer for standard Reflex controls. */
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  background: #f7f8fc;
+  color: #172033;
+}
+
+html.light body {
+  background: #f7f8fc;
+  color: #172033;
+}
+
+html.dark body {
+  background: #0b1020;
+  color: #f2f4f7;
+}
+
+.app-header {
+  background-color: #ffffff;
+  border-bottom: 1px solid #e4e7ec;
+}
+
+html.dark .app-header {
+  background-color: #111827;
+  border-bottom-color: #273449;
+}
+
+.auth-page {
+  background: radial-gradient(circle at top left, #e0e7ff 0, #f7f8fc 42rem);
+}
+
+html.dark .auth-page {
+  background: radial-gradient(circle at top left, #28245c 0, #0b1020 42rem);
+}
+
+:focus-visible {
+  outline: 3px solid #4f46e5 !important;
+  outline-offset: 3px !important;
+}
+
+button:disabled,
+[role="button"][aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+.app-nav-button,
+.app-logout-button {
+  min-height: 2.5rem;
+}
+
+.form-label {
+  color: #344054;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+html.dark .form-label {
+  color: #d0d5dd;
+}
+
+.auth-loading-shell {
+  color: #475569;
+}
+
+.app-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+@media (max-width: 64rem) {
+  .app-header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    padding-top: max(0.35rem, env(safe-area-inset-top));
+    padding-bottom: 0.35rem;
+  }
+
+  .app-header-inner {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    justify-content: space-between !important;
+    gap: 0.25rem 0.5rem !important;
+  }
+
+  .app-brand {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 0.5rem !important;
+  }
+
+  .app-brand-copy {
+    min-width: 0;
+  }
+
+  .app-brand-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .app-header-controls {
+    order: 2;
+    flex: 0 0 auto;
+    flex-wrap: nowrap !important;
+    gap: 0.35rem !important;
+  }
+
+  .app-nav {
+    order: 3;
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: nowrap !important;
+    justify-content: flex-start !important;
+    gap: 0.25rem !important;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: 0.25rem 0;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .app-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .app-nav > a {
+    flex: 0 0 auto;
+  }
+
+  .app-nav .app-nav-button {
+    min-height: 2.75rem;
+    padding-inline: 0.7rem;
+    white-space: nowrap;
+  }
+
+  .app-header-controls button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .cart-dialog-content {
+    width: min(calc(100vw - 1rem), 48rem) !important;
+    max-height: min(85vh, calc(100dvh - 1rem - env(safe-area-inset-top))) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    padding: 0.85rem !important;
+  }
+
+  .user-page-title {
+    font-size: clamp(1.7rem, 6vw, 2.25rem) !important;
+  }
+
+  .user-order-actions {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem !important;
+  }
+
+  .user-order-actions button,
+  .user-account-actions button {
+    min-height: 2.75rem;
+    width: 100%;
+    white-space: normal;
+  }
+
+  .user-order-actions > .receipt-print-button:only-child {
+    grid-column: 1 / -1;
+  }
+
+  .user-account-actions {
+    width: 100%;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem !important;
+  }
+
+  .user-account-actions > a {
+    min-width: 0;
+  }
+
+  .auth-page {
+    align-items: flex-start !important;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding-top: max(1rem, env(safe-area-inset-top)) !important;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom)) !important;
+  }
+
+  .auth-card {
+    padding: 1.25rem !important;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    min-height: 2.75rem;
+    font-size: 16px !important;
+  }
+
+  button {
+    min-height: 2.75rem;
+  }
+
+  .catalog-card,
+  .cart-row,
+  .order-receipt-card {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 23rem) {
+  .app-brand-tagline {
+    display: none;
+  }
+
+  .user-order-actions,
+  .user-account-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.receipt-print-title {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .order-receipt-card.print-target,
+  .order-receipt-card.print-target * {
+    visibility: visible !important;
+    color: #111827 !important;
+  }
+
+  .order-receipt-card.print-target {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    border: 1px solid #d0d5dd !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  .receipt-print-title {
+    display: block !important;
+    margin-bottom: 1rem !important;
+  }
+
+  .receipt-print-button {
+    display: none !important;
+  }
+}
