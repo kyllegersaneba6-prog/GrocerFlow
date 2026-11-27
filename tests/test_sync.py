@@ -85,6 +85,14 @@ def test_sync_signal_is_minimal_and_only_the_owning_user_can_publish(
                     client_token=token,
                 )
 
+        user_subscription = OrderInventorySyncState(_reflex_internal_init=True)
+        user_subscription.rx_router_session = SessionData(
+            client_token="sync-buyer-token"
+        )
+        assert await user_subscription._link_user_client()
+        assert linked_feed.revision == 0
+        assert linked_tokens == [ADMIN_ORDER_STOCK_FEED]
+
         result = await create_order_from_cart(
             session_factory,
             user_id=buyer_id,
@@ -101,7 +109,7 @@ def test_sync_signal_is_minimal_and_only_the_owning_user_can_publish(
         buyer_signal.rx_router_session = SessionData(client_token="sync-buyer-token")
         assert await buyer_signal._publish_user_checkout(order_id=result.order_id)
         assert linked_feed.revision == 1
-        assert linked_tokens == [ADMIN_ORDER_STOCK_FEED]
+        assert linked_tokens == [ADMIN_ORDER_STOCK_FEED, ADMIN_ORDER_STOCK_FEED]
 
         # A different User cannot announce another person's order.
         other_signal = OrderInventorySyncState(_reflex_internal_init=True)
@@ -109,13 +117,14 @@ def test_sync_signal_is_minimal_and_only_the_owning_user_can_publish(
         assert not await other_signal._link_admin_client()
         assert not await other_signal._publish_user_checkout(order_id=result.order_id)
         assert linked_feed.revision == 1
-        assert linked_tokens == [ADMIN_ORDER_STOCK_FEED]
+        assert linked_tokens == [ADMIN_ORDER_STOCK_FEED, ADMIN_ORDER_STOCK_FEED]
 
         # Admin cannot call the User-only publisher, even with a real order ID.
         admin_signal = OrderInventorySyncState(_reflex_internal_init=True)
         admin_signal.rx_router_session = SessionData(client_token="sync-admin-token")
+        assert not await admin_signal._link_user_client()
         assert not await admin_signal._publish_user_checkout(order_id=result.order_id)
         assert linked_feed.revision == 1
-        assert linked_tokens == [ADMIN_ORDER_STOCK_FEED]
+        assert linked_tokens == [ADMIN_ORDER_STOCK_FEED, ADMIN_ORDER_STOCK_FEED]
 
     run(scenario())

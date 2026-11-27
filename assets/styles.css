@@ -52,6 +52,60 @@ button:disabled,
   min-height: 2.5rem;
 }
 
+.app-nav {
+  gap: 0.75rem !important;
+}
+
+.app-nav > a,
+.app-nav > button {
+  flex: 0 0 8rem;
+  width: 8rem;
+}
+
+.app-nav .app-nav-button {
+  box-sizing: border-box;
+  justify-content: center;
+  min-width: 8rem;
+  width: 100%;
+}
+
+.orders-subnav {
+  padding: 0.5rem;
+  border-bottom: 1px solid #e4e7ec;
+}
+
+html.dark .orders-subnav {
+  border-bottom-color: #273449;
+}
+
+.orders-subnav-button {
+  min-height: 2.5rem;
+}
+
+.orders-subnav-button.is-active {
+  background-color: #3f5fe0 !important;
+  color: #ffffff !important;
+}
+
+.order-status-history {
+  padding: 0.75rem;
+  border: 1px solid #e4e7ec;
+  border-radius: 0.75rem;
+}
+
+html.dark .order-status-history {
+  border-color: #273449;
+}
+
+.order-status-event {
+  padding-left: 0.75rem;
+  border-left: 2px solid #d0d5dd;
+}
+
+html.dark .order-status-event {
+  border-left-color: #475467;
+}
+
 .form-label {
   color: #344054;
   font-size: 0.875rem;
@@ -64,6 +118,20 @@ html.dark .form-label {
 
 .auth-loading-shell {
   color: #475569;
+}
+
+.rt-Spinner {
+  --spinner-animation-duration: 2s;
+}
+
+[data-sonner-toast][data-removed="true"] {
+  transition: transform 180ms ease, opacity 180ms ease, height 180ms ease !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sonner-toast][data-removed="true"] {
+    transition: none !important;
+  }
 }
 
 .app-page {
@@ -118,7 +186,7 @@ html.dark .form-label {
     max-width: 100%;
     flex-wrap: nowrap !important;
     justify-content: flex-start !important;
-    gap: 0.25rem !important;
+    gap: 0.75rem !important;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     padding: 0.25rem 0;
@@ -130,13 +198,13 @@ html.dark .form-label {
     display: none;
   }
 
-  .app-nav > a {
-    flex: 0 0 auto;
+  .app-nav > a,
+  .app-nav > button {
+    flex: 0 0 8rem;
   }
 
   .app-nav .app-nav-button {
     min-height: 2.75rem;
-    padding-inline: 0.7rem;
     white-space: nowrap;
   }
 

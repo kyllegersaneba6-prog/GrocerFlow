@@ -6,7 +6,7 @@ from typing import Any
 
 import reflex as rx
 
-from inventory_order.components.layout import app_header, loading_shell
+from inventory_order.components.layout import app_header, app_toast_provider, loading_shell
 from inventory_order.services.catalog import MAX_STORED_INTEGER
 from inventory_order.state.inventory import InventoryRow, InventoryState
 
@@ -505,7 +505,7 @@ def _stock_editor() -> rx.Component:
 
 def inventory_page() -> rx.Component:
     private_inventory = rx.vstack(
-        rx.toast.provider(),
+        app_toast_provider(),
         app_header(role="admin", active="inventory", logout_handler=InventoryState.logout),
         rx.vstack(
             rx.hstack(
@@ -521,16 +521,6 @@ def inventory_page() -> rx.Component:
                 width="100%",
                 wrap="wrap",
                 align="center",
-            ),
-            rx.cond(
-                InventoryState.notice != "",
-                rx.text(
-                    InventoryState.notice,
-                    color=rx.cond(InventoryState.notice_kind == "error", "red", "green"),
-                    role="status",
-                    width="100%",
-                ),
-                rx.fragment(),
             ),
             _restock_alerts(),
             rx.grid(

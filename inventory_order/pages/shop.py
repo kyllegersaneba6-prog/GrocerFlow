@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import reflex as rx
 
-from inventory_order.components.layout import app_header, loading_shell
+from inventory_order.components.layout import (
+    app_header,
+    app_toast_provider,
+    loading_shell,
+    user_nav_button,
+)
 from inventory_order.state.auth import AuthState
 from inventory_order.state.shop import CartItemView, CatalogProduct, ShopState
 
@@ -54,9 +59,33 @@ def _catalog_card(product: CatalogProduct) -> rx.Component:
                 align="center",
             ),
             rx.button(
-                "Add to cart",
-                on_click=ShopState.add_to_cart(product.product_id),
-                disabled=ShopState.cart_busy | ShopState.checkout_busy | ShopState.is_loading,
+                rx.hstack(
+                    rx.cond(
+                        ShopState.pending_add_product_id == product.product_id,
+                        rx.spinner(size="1"),
+                        rx.fragment(),
+                    ),
+                    rx.text(
+                        rx.cond(
+                            ShopState.pending_add_product_id == product.product_id,
+                            "Adding…",
+                            "Add to cart",
+                        )
+                    ),
+                    align="center",
+                    justify="center",
+                    spacing="2",
+                ),
+                on_click=[
+                    ShopState.begin_add_to_cart(product.product_id),
+                    ShopState.add_to_cart(product.product_id),
+                ],
+                disabled=(
+                    ShopState.cart_busy
+                    | ShopState.checkout_busy
+                    | ShopState.is_loading
+                    | (ShopState.pending_add_product_id != None)
+                ),
                 width="100%",
             ),
             width="100%",
@@ -190,7 +219,6 @@ def _cart_panel() -> rx.Component:
         rx.vstack(
             rx.hstack(
                 rx.vstack(
-                    rx.heading("Your cart", size="5"),
                     rx.text("This cart is private to your signed-in session.", size="2", color="gray"),
                     align="start",
                     spacing="1",
@@ -239,7 +267,7 @@ def _cart_panel() -> rx.Component:
                 ShopState.cart_items == [],
                 rx.center(
                     rx.vstack(
-                        rx.text("Your cart is empty.", weight="medium"),
+                        rx.text("No items yet.", weight="medium"),
                         rx.text("Add an available product to get started.", color="gray", size="2"),
                         align="center",
                         spacing="2",
@@ -271,9 +299,32 @@ def _cart_panel() -> rx.Component:
             rx.cond(
                 ShopState.cart_items != [],
                 rx.button(
-                    rx.cond(ShopState.checkout_busy, "Checking…", "Review checkout"),
-                    on_click=ShopState.start_checkout,
-                    disabled=ShopState.cart_busy | ShopState.checkout_busy,
+                    rx.hstack(
+                        rx.cond(
+                            ShopState.checkout_review_pending,
+                            rx.spinner(size="1"),
+                            rx.fragment(),
+                        ),
+                        rx.text(
+                            rx.cond(
+                                ShopState.checkout_review_pending,
+                                "Checking…",
+                                "Review checkout",
+                            )
+                        ),
+                        align="center",
+                        justify="center",
+                        spacing="2",
+                    ),
+                    on_click=[
+                        ShopState.begin_checkout_review,
+                        ShopState.start_checkout,
+                    ],
+                    disabled=(
+                        ShopState.cart_busy
+                        | ShopState.checkout_busy
+                        | ShopState.checkout_review_pending
+                    ),
                     width="100%",
                 ),
                 rx.fragment(),
@@ -349,7 +400,12 @@ def _cart_panel() -> rx.Component:
                         rx.text("Order number: ", ShopState.last_order_number, weight="bold"),
                         rx.text("Total: ", ShopState.last_order_total_display),
                         rx.text("No payment was processed.", color="gray", size="2"),
-                        rx.link(rx.button("View my orders", variant="soft"), href="/user/orders"),
+                        user_nav_button(
+                            "View my orders",
+                            "/user/orders",
+                            "orders",
+                            variant="soft",
+                        ),
                         align="start",
                         spacing="2",
                     ),
@@ -386,7 +442,21 @@ def _cart_dialog() -> rx.Component:
             )
         ),
         rx.dialog.content(
-            rx.dialog.title("Your cart"),
+            rx.hstack(
+                rx.dialog.title("Your cart"),
+                rx.spacer(),
+                rx.dialog.close(
+                    rx.button(
+                        rx.icon("arrow-left", size=18),
+                        aria_label="Back to shop",
+                        title="Back to shop",
+                        variant="ghost",
+                        size="2",
+                    )
+                ),
+                align="center",
+                width="100%",
+            ),
             rx.dialog.description("Review your items and checkout."),
             _cart_panel(),
             max_width="48rem",
@@ -400,38 +470,44 @@ def _cart_dialog() -> rx.Component:
 
 def shop_page() -> rx.Component:
     private_shop = rx.vstack(
-        rx.toast.provider(),
+        app_toast_provider(),
         app_header(
             role="user",
             active="shop",
             logout_handler=ShopState.logout,
             trailing_action=_cart_dialog(),
         ),
-        rx.vstack(
+        rx.cond(
+            AuthState.pending_navigation == "shop",
+            rx.center(
+                rx.vstack(
+                    rx.spinner(size="3"),
+                    rx.text("Loading the shop…", color="gray"),
+                    align="center",
+                    spacing="3",
+                ),
+                min_height="65vh",
+                width="100%",
+            ),
             rx.vstack(
-                rx.badge("USER SHOP", color_scheme="indigo", variant="soft"),
-                rx.heading("Shop catalog", size="7", class_name="user-page-title"),
+            rx.vstack(
+                rx.heading(
+                    "Shop catalog",
+                    size="7",
+                    width="100%",
+                    text_align="center",
+                    class_name="user-page-title",
+                ),
                 rx.text(
                     "Browse active products, check availability, and manage your cart.",
                     color="gray",
                     size="3",
-                ),
-                align="start",
-                spacing="2",
-            ),
-            rx.cond(
-                ShopState.notice != "",
-                rx.text(
-                    ShopState.notice,
-                    color=rx.cond(
-                        ShopState.notice_kind == "error",
-                        "red",
-                        rx.cond(ShopState.notice_kind == "success", "green", "blue"),
-                    ),
-                    role="status",
                     width="100%",
+                    text_align="center",
                 ),
-                rx.fragment(),
+                align="center",
+                spacing="2",
+                width="100%",
             ),
             rx.vstack(
                 rx.vstack(
@@ -439,8 +515,26 @@ def shop_page() -> rx.Component:
                         rx.heading("Available products", size="5"),
                         rx.spacer(),
                         rx.button(
-                            rx.cond(ShopState.is_loading, "Refreshing…", "Refresh"),
-                            on_click=ShopState.refresh_shop,
+                            rx.hstack(
+                                rx.cond(
+                                    ShopState.is_loading,
+                                    rx.spinner(size="1"),
+                                    rx.icon("refresh-cw", size=15),
+                                ),
+                                rx.text(
+                                    rx.cond(
+                                        ShopState.is_loading,
+                                        "Refreshing…",
+                                        "Refresh",
+                                    )
+                                ),
+                                align="center",
+                                spacing="2",
+                            ),
+                            on_click=[
+                                ShopState.begin_shop_refresh,
+                                ShopState.refresh_shop,
+                            ],
                             disabled=ShopState.is_loading | ShopState.cart_busy | ShopState.checkout_busy,
                             variant="soft",
                             size="2",
@@ -460,12 +554,12 @@ def shop_page() -> rx.Component:
                         ShopState.is_loading,
                         rx.center(
                             rx.vstack(
-                                rx.spinner(),
+                                rx.spinner(size="3"),
                                 rx.text("Loading available products…", color="gray"),
                                 align="center",
                                 spacing="3",
                             ),
-                            min_height="18rem",
+                            min_height="26rem",
                             width="100%",
                         ),
                         rx.cond(
@@ -496,7 +590,7 @@ def shop_page() -> rx.Component:
                             ),
                             rx.grid(
                                 rx.foreach(ShopState.filtered_catalog, _catalog_card),
-                                columns={"initial": "1", "md": "2"},
+                                columns={"initial": "1", "md": "2", "lg": "3"},
                                 spacing="4",
                                 width="100%",
                             ),
@@ -514,6 +608,7 @@ def shop_page() -> rx.Component:
             padding={"initial": "1rem", "md": "2rem"},
             spacing="5",
             align="start",
+        ),
         ),
         width="100%",
         min_height="100vh",

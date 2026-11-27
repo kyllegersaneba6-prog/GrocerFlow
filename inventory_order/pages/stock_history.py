@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import reflex as rx
 
-from inventory_order.components.layout import app_header, loading_shell
+from inventory_order.components.layout import app_header, app_toast_provider, loading_shell
 from inventory_order.state.stock_history import StockMovementRow, StockHistoryState
 
 
@@ -66,7 +66,7 @@ def _movement_card(movement: StockMovementRow) -> rx.Component:
 
 def stock_history_page() -> rx.Component:
     private_page = rx.vstack(
-        rx.toast.provider(),
+        app_toast_provider(),
         app_header(
             role="admin",
             active="stock-history",
@@ -93,16 +93,6 @@ def stock_history_page() -> rx.Component:
                 width="100%",
                 wrap="wrap",
                 align="center",
-            ),
-            rx.cond(
-                StockHistoryState.history_error != "",
-                rx.text(
-                    StockHistoryState.history_error,
-                    color="red",
-                    role="status",
-                    width="100%",
-                ),
-                rx.fragment(),
             ),
             rx.cond(
                 StockHistoryState.is_loading_history,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import reflex as rx
 
-from inventory_order.components.layout import app_header, loading_shell
+from inventory_order.components.layout import app_header, app_toast_provider, loading_shell
 from inventory_order.state.suppliers import (
     ProductChoice,
     ReceiptRow,
@@ -395,7 +395,7 @@ def _receiving_form() -> rx.Component:
 
 def suppliers_page() -> rx.Component:
     private_page = rx.vstack(
-        rx.toast.provider(),
+        app_toast_provider(),
         app_header(
             role="admin",
             active="suppliers",
@@ -422,20 +422,6 @@ def suppliers_page() -> rx.Component:
                 width="100%",
                 wrap="wrap",
                 align="center",
-            ),
-            rx.cond(
-                SupplierState.notice != "",
-                rx.text(
-                    SupplierState.notice,
-                    color=rx.cond(
-                        SupplierState.notice_kind == "error",
-                        "red",
-                        rx.cond(SupplierState.notice_kind == "warning", "orange", "green"),
-                    ),
-                    role="status",
-                    width="100%",
-                ),
-                rx.fragment(),
             ),
             rx.grid(
                 rx.vstack(

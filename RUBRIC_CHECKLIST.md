@@ -63,3 +63,78 @@ inventory_order/state/shop.py and inventory_order/state/orders.py.
 The rubric weights total 100 points. This report does not assign a numeric grade;
 only the instructor assigns the final score.
 
+## Follow-up — 2026-11-27 return/refund request workflow
+
+- Added a persisted, order-level return/refund request for an authenticated
+  User's completed, non-cancelled order. The User can submit one reason per
+  order; their history shows Pending, Approved, or Rejected and the Admin note.
+- Added an Admin Return/Refund queue. Admin approval or rejection is guarded by
+  a persisted Admin-role check; rejection requires a note and decisions retain
+  reviewer and timestamp snapshots. The request is a record only: it does not
+  issue a payment refund or change stock.
+- User requests and Admin decisions publish through the existing minimal shared
+  revision feed after commit, so already-open Admin order views requery their
+  private projection.
+- Added service and direct-event tests for completion/ownership rules,
+  duplicate requests, required reasons, approval/rejection, review notes,
+  User-only visibility, and Admin-only decisions.
+- The migration was applied to the configured local `inventory.db` at head
+  `a17c9e4d5b62`. Before and after counts matched: 3 users, 3 products, 1 order,
+  1 order item, 1 stock movement, 0 suppliers, and 0 stock receipts. The new
+  `order_return_requests` table was verified. The same full migration chain was
+  also applied to a separate temporary SQLite database.
+- Checks: `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` — 66
+  passed; focused `tests\test_order_returns.py` — 4 passed;
+  `.venv\Scripts\python.exe -m compileall -q inventory_order tests` — passed;
+  `.venv\Scripts\python.exe -m reflex compile --dry --no-rich` — passed.
+- No live browser walkthrough of this new workflow was performed. The overall
+  UI/UX criterion remains partial pending mobile and keyboard-only checks.
+
+## Follow-up — 2026-11-27 order status timeline
+
+- Each checkout records Pending by the placing User; Admin Processing/Completed
+  changes and User/Admin cancellation append an immutable event in the same
+  transaction as the order change (and, for cancellation, stock restoration).
+- User order cards show their own chronological status, UTC timestamp, username,
+  and role. Admin order cards show the same timeline for each order.
+- Existing orders receive one migration-time status snapshot. Known cancellation
+  actor/timestamp metadata is retained; for other older orders the timeline labels
+  the updater as unavailable because the earlier schema did not save it.
+- Added service/state tests for checkout attribution, Admin attribution,
+  chronological order, duplicate no-op suppression, cancellation, and rollback.
+- Migration `b49f217a80de` was tested on a temporary SQLite database with both a
+  completed order and a cancelled order, then applied to the configured local
+  `inventory.db`. The existing counts remained 3 users, 3 products, 1 order,
+  1 order item, 1 stock movement, 0 suppliers, and 0 stock receipts; the existing
+  order received exactly one status snapshot.
+- Checks: `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` — 69
+  passed; focused status history/Admin/checkout/return tests — 17 passed;
+  `.venv\Scripts\python.exe -m compileall -q inventory_order tests` — passed;
+  `.venv\Scripts\python.exe -m reflex compile --dry --no-rich` — passed.
+- No live browser walkthrough of the timeline was performed.
+
+## Follow-up — 2026-11-27 notifications
+
+- Added a persisted notification menu for the signed-in recipient. Users receive
+  notices when their order status changes; Admins receive notices for new orders
+  and when an active product crosses into its configured low-stock range.
+- Notifications are written in the same transaction as checkout, status changes,
+  and inventory updates. The shared state carries only an invalidation revision;
+  each authorized browser re-queries only notifications addressed to its account.
+  Recipients can mark their own notifications as read and follow links to the
+  relevant orders or inventory page.
+- Added tests for checkout/order/low-stock notification creation, avoiding repeat
+  low-stock alerts while the product remains low, recipient isolation, and marking
+  read. `tests/test_notifications.py` passed.
+- Migration `c70f31a2de84` was first applied to a temporary SQLite database, then
+  to configured `inventory.db`. The app tables were unchanged: 3 users, 3 products,
+  1 order, 1 order item, 1 stock movement, 0 return requests, and 1 status event;
+  the new notifications table is present and currently has 0 rows.
+- Checks: `.venv\Scripts\python.exe -m pytest -q` — 73 passed;
+  `.venv\Scripts\python.exe -m compileall inventory_order tests` — passed;
+  `.venv\Scripts\reflex.exe compile --dry --no-rich` — passed;
+  `git diff --check` — passed (Git reported only existing LF-to-CRLF notices).
+- No live two-browser notification walkthrough was performed; automatic delivery
+  is wired to the existing shared invalidation feed but has not been visually
+  observed in concurrent Admin and User sessions.
+

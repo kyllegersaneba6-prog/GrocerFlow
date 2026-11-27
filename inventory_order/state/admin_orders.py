@@ -26,7 +26,16 @@ from inventory_order.services.orders import (
     list_admin_orders,
     set_order_status,
 )
+from inventory_order.services.order_returns import (
+    ReturnRequestError,
+    list_admin_return_requests,
+    review_return_refund_request,
+)
 from inventory_order.state.auth import AuthState
+from inventory_order.state.order_status_views import (
+    OrderStatusHistoryView,
+    to_status_history_views,
+)
 from inventory_order.state.sync import OrderInventorySyncState
 
 
@@ -44,6 +53,24 @@ class AdminOrderView:
     created_at_display: str
     updated_at_display: str
     items_summary: str
+    status_history: list[OrderStatusHistoryView]
+
+
+@dataclass(frozen=True, slots=True)
+class AdminReturnRequestView:
+    """Return/refund request details restricted to authorized Admin sessions."""
+
+    request_id: int
+    order_id: int
+    order_number: str
+    customer_username: str
+    customer_email: str
+    status: str
+    reason: str
+    admin_note: str
+    requested_at_display: str
+    reviewed_at_display: str
+    reviewed_by_username: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +78,7 @@ class AdminOrdersProjection:
     """Private computed result; never placed in the shared invalidation state."""
 
     orders: list[AdminOrderView]
+    return_requests: list[AdminReturnRequestView]
     error: str
 
 
@@ -66,6 +94,33 @@ class AdminOrdersState(AuthState):
     orders_error: str = ""
     order_action_pending: bool = False
     is_exporting: bool = False
+    active_section: str = "orders"
+    selected_return_request_id: int | None = None
+    return_review_note: str = ""
+    return_review_pending: bool = False
+
+    def set_active_section(self, section: str) -> None:
+        """Switch between the order list and return/refund queue."""
+        if section in {"orders", "return_requests"}:
+            self.active_section = section
+
+    def open_return_request_review(self, request_id: int) -> None:
+        """Select a request for review; the persisted record is checked on submit."""
+        if isinstance(request_id, bool) or not isinstance(request_id, int) or request_id < 1:
+            return
+        self.selected_return_request_id = request_id
+        self.return_review_note = ""
+
+    def set_return_review_note(self, note: str) -> None:
+        """Limit review notes in state; the service validates again server-side."""
+        self.return_review_note = note[:1000] if isinstance(note, str) else ""
+
+    def close_return_request_review(self) -> None:
+        """Clear the selected request unless a decision is being committed."""
+        if self.return_review_pending:
+            return
+        self.selected_return_request_id = None
+        self.return_review_note = ""
 
     @rx.var
     async def order_projection(self) -> AdminOrdersProjection:
@@ -82,6 +137,7 @@ class AdminOrdersState(AuthState):
                     role="admin",
                 )
                 records = await list_admin_orders(session)
+                return_requests = await list_admin_return_requests(session)
             return AdminOrdersProjection(
                 orders=[
                     AdminOrderView(
@@ -108,16 +164,38 @@ class AdminOrdersState(AuthState):
                             f"{format_price(item.line_total_centavos)}"
                             for item in order.items
                         ),
+                        status_history=to_status_history_views(order.status_history),
                     )
                     for order in records
+                ],
+                return_requests=[
+                    AdminReturnRequestView(
+                        request_id=request.request_id,
+                        order_id=request.order_id,
+                        order_number=request.order_number,
+                        customer_username=request.customer_username,
+                        customer_email=request.customer_email,
+                        status=request.status,
+                        reason=request.reason,
+                        admin_note=request.admin_note,
+                        requested_at_display=_format_timestamp(request.requested_at),
+                        reviewed_at_display=(
+                            _format_timestamp(request.reviewed_at)
+                            if request.reviewed_at
+                            else ""
+                        ),
+                        reviewed_by_username=request.reviewed_by_username,
+                    )
+                    for request in return_requests
                 ],
                 error="",
             )
         except (AuthenticationRequired, AuthorizationDenied):
-            return AdminOrdersProjection(orders=[], error="")
+            return AdminOrdersProjection(orders=[], return_requests=[], error="")
         except SQLAlchemyError:
             return AdminOrdersProjection(
                 orders=[],
+                return_requests=[],
                 error="Orders could not be loaded. Try Refresh in a moment.",
             )
 
@@ -200,12 +278,26 @@ class AdminOrdersState(AuthState):
         self.order_action_pending = True
         try:
             async with SessionFactory.begin() as session:
+                transaction_principal = await require_role(
+                    session,
+                    client_token=self.router.session.client_token,
+                    role="admin",
+                )
                 order = await set_order_status(
                     session,
                     order_id=order_id,
                     status=status,
+                    actor_user_id=transaction_principal.user_id,
+                    actor_username=transaction_principal.username,
+                    actor_role=transaction_principal.role,
                 )
                 order_number = order.order_number
+        except (AuthenticationRequired, AuthorizationDenied):
+            self.orders_ready = False
+            self.auth_status = "anonymous"
+            self.username = ""
+            self.order_action_pending = False
+            return rx.redirect("/login")
         except (InvalidOrderStatusError, OrderNotFoundError) as exc:
             self.orders_error = str(exc)
             self.order_action_pending = False
@@ -281,10 +373,69 @@ class AdminOrdersState(AuthState):
         self.orders_error = ""
         return rx.toast.success(f"{order_number} cancelled. Stock was returned to inventory.")
 
+    async def review_return_request(self, decision: str) -> EventSpec | None:
+        """Approve/reject a pending request after verifying the Admin session."""
+        request_id = self.selected_return_request_id
+        if isinstance(request_id, bool) or not isinstance(request_id, int) or request_id < 1:
+            return rx.toast.error("Choose a return/refund request to review.")
+        if self.return_review_pending:
+            return rx.toast.warning("A return/refund decision is already being saved.")
+
+        self.return_review_pending = True
+        try:
+            async with SessionFactory.begin() as session:
+                principal = await require_role(
+                    session,
+                    client_token=self.router.session.client_token,
+                    role="admin",
+                )
+                await review_return_refund_request(
+                    session,
+                    request_id=request_id,
+                    decision=decision,
+                    admin_note=self.return_review_note,
+                    reviewer_username=principal.username,
+                )
+        except (AuthenticationRequired, AuthorizationDenied):
+            self.orders_ready = False
+            self.auth_status = "anonymous"
+            self.username = ""
+            return rx.redirect("/login")
+        except ReturnRequestError as exc:
+            return rx.toast.error(str(exc))
+        except SQLAlchemyError:
+            return rx.toast.error(
+                "The return/refund decision could not be saved. Please try again."
+            )
+        finally:
+            self.return_review_pending = False
+
+        self.selected_return_request_id = None
+        self.return_review_note = ""
+        try:
+            shared_state = await self.get_state(OrderInventorySyncState)
+            published = await shared_state._publish_admin_change()
+        except Exception:
+            published = False
+        if not published:
+            return rx.toast.warning(
+                "Decision saved. Admin live updates failed; refresh the request list."
+            )
+
+        if decision.strip().casefold() == "approved":
+            return rx.toast.success(
+                "Return/refund request approved. No payment or stock change was processed."
+            )
+        return rx.toast.success("Return/refund request rejected and recorded.")
+
     async def logout(self) -> EventSpec:
         """Clear Admin order-page flags before revoking the persisted session."""
         self.orders_ready = False
         self.orders_error = ""
         self.is_loading_orders = False
         self.order_action_pending = False
+        self.selected_return_request_id = None
+        self.return_review_note = ""
+        self.return_review_pending = False
+        self.active_section = "orders"
         return await self._logout()

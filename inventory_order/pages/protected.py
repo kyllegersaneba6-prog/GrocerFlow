@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import reflex as rx
 
-from inventory_order.components.layout import app_header, loading_shell
+from inventory_order.components.layout import (
+    app_header,
+    app_toast_provider,
+    loading_shell,
+    user_nav_button,
+)
 from inventory_order.state.sales_dashboard import (
     DashboardProductRow,
     SalesDashboardState,
@@ -49,16 +54,6 @@ def _sales_dashboard_panel() -> rx.Component:
             width="100%",
             align="center",
             wrap="wrap",
-        ),
-        rx.cond(
-            SalesDashboardState.dashboard_sync_warning != "",
-            rx.text(
-                SalesDashboardState.dashboard_sync_warning,
-                size="2",
-                color="orange",
-                role="status",
-            ),
-            rx.fragment(),
         ),
         rx.cond(
             SalesDashboardState.sales_projection.error != "",
@@ -162,7 +157,7 @@ def _sales_dashboard_panel() -> rx.Component:
 
 def admin_home_page() -> rx.Component:
     private_content = rx.vstack(
-        rx.toast.provider(),
+        app_toast_provider(),
         app_header(role="admin", active="dashboard", logout_handler=InventoryState.logout),
         rx.vstack(
             rx.vstack(
@@ -271,50 +266,282 @@ def user_home_page() -> rx.Component:
 
 def user_private_view_page() -> rx.Component:
     private_content = rx.vstack(
+        app_toast_provider(),
         app_header(role="user", active="account", logout_handler=UserHomeState.logout),
-        rx.vstack(
-            rx.badge("Account", color_scheme="indigo", variant="soft"),
-            rx.heading(
-                "My account",
-                size="7",
-                width="100%",
-                text_align="center",
-                class_name="user-page-title",
-            ),
-            rx.text(
-                "This private page is available only to your signed-in account.",
-                color="gray",
-                width="100%",
-                text_align="center",
-            ),
-            rx.card(
+        rx.cond(
+            (AuthState.pending_navigation == "account") | UserHomeState.account_loading,
+            rx.center(
                 rx.vstack(
-                    rx.text("Signed in as", color="gray", size="2"),
-                    rx.heading(AuthState.username, size="5"),
-                    rx.text(UserHomeState.view_message, role="status"),
-                    rx.separator(),
-                    rx.text("Your cart and order history are scoped to your account.", color="gray"),
-                    rx.hstack(
-                        rx.link(rx.button("Browse shop"), href="/user"),
-                        rx.link(rx.button("View my orders", variant="soft"), href="/user/orders"),
-                        wrap="wrap",
-                        class_name="user-account-actions",
-                    ),
-                    align="start",
+                    rx.spinner(size="3"),
+                    rx.text("Loading your account…", color="gray"),
+                    align="center",
                     spacing="3",
-                    width="100%",
-                    text_align="left",
                 ),
-                max_width="38rem",
+                min_height="65vh",
                 width="100%",
-                margin_x="auto",
             ),
-            width="100%",
-            max_width="40rem",
-            margin_x="auto",
-            padding={"initial": "1.25rem", "md": "2.5rem"},
-            spacing="4",
-            align="center",
+            rx.cond(
+                UserHomeState.account_load_error != "",
+                rx.vstack(
+                    rx.heading("My account", size="7"),
+                    rx.text(UserHomeState.account_load_error, color="red", role="alert"),
+                    rx.button(
+                        "Retry",
+                        on_click=UserHomeState.load_user_home,
+                        variant="soft",
+                    ),
+                    width="100%",
+                    max_width="48rem",
+                    margin_x="auto",
+                    padding="2rem",
+                    align="center",
+                    spacing="4",
+                ),
+                rx.vstack(
+                    rx.heading(
+                        "My account",
+                        size="7",
+                        width="100%",
+                        text_align="center",
+                        class_name="user-page-title",
+                    ),
+                    rx.text(
+                        "Update your account details or change your password.",
+                        color="gray",
+                        width="100%",
+                        text_align="center",
+                    ),
+                    rx.grid(
+                        rx.card(
+                            rx.form(
+                                rx.vstack(
+                                    rx.vstack(
+                                        rx.heading("Account details", size="5"),
+                                        rx.text(
+                                            "Your username is shown on your account. Current password confirmation is required to save changes.",
+                                            size="2",
+                                            color="gray",
+                                        ),
+                                        align="start",
+                                        spacing="1",
+                                        width="100%",
+                                    ),
+                                    rx.vstack(
+                                        rx.el.label(
+                                            "Username",
+                                            html_for="account-username",
+                                            class_name="form-label",
+                                        ),
+                                        rx.input(
+                                            id="account-username",
+                                            name="username",
+                                            value=UserHomeState.profile_username,
+                                            on_change=UserHomeState.set_profile_username,
+                                            min_length=3,
+                                            max_length=64,
+                                            required=True,
+                                            aria_label="Username",
+                                            width="100%",
+                                        ),
+                                        align="start",
+                                        spacing="1",
+                                        width="100%",
+                                    ),
+                                    rx.vstack(
+                                        rx.el.label(
+                                            "Email (optional)",
+                                            html_for="account-email",
+                                            class_name="form-label",
+                                        ),
+                                        rx.input(
+                                            id="account-email",
+                                            name="email",
+                                            type="email",
+                                            value=UserHomeState.profile_email,
+                                            on_change=UserHomeState.set_profile_email,
+                                            max_length=255,
+                                            aria_label="Email (optional)",
+                                            width="100%",
+                                        ),
+                                        align="start",
+                                        spacing="1",
+                                        width="100%",
+                                    ),
+                                    rx.vstack(
+                                        rx.el.label(
+                                            "Current password",
+                                            html_for="profile-current-password",
+                                            class_name="form-label",
+                                        ),
+                                        rx.input(
+                                            id="profile-current-password",
+                                            name="current_password",
+                                            type="password",
+                                            required=True,
+                                            max_length=256,
+                                            aria_label="Current password to confirm profile changes",
+                                            width="100%",
+                                        ),
+                                        align="start",
+                                        spacing="1",
+                                        width="100%",
+                                    ),
+                                    rx.button(
+                                        rx.cond(
+                                            UserHomeState.profile_saving,
+                                            rx.hstack(
+                                                rx.spinner(size="1"),
+                                                rx.text("Saving…"),
+                                                spacing="2",
+                                            ),
+                                            "Save account details",
+                                        ),
+                                        type="submit",
+                                        disabled=UserHomeState.profile_saving,
+                                        width="100%",
+                                    ),
+                                    width="100%",
+                                    align="start",
+                                    spacing="4",
+                                ),
+                                on_submit=UserHomeState.save_profile,
+                                reset_on_submit=True,
+                                width="100%",
+                            ),
+                            width="100%",
+                        ),
+                        rx.card(
+                            rx.form(
+                                rx.vstack(
+                                    rx.vstack(
+                                        rx.heading("Change password", size="5"),
+                                        rx.text(
+                                            "Use at least 12 characters. Other signed-in sessions will be logged out after a change.",
+                                            size="2",
+                                            color="gray",
+                                        ),
+                                        align="start",
+                                        spacing="1",
+                                        width="100%",
+                                    ),
+                                    rx.vstack(
+                                        rx.el.label(
+                                            "Current password",
+                                            html_for="password-current",
+                                            class_name="form-label",
+                                        ),
+                                        rx.input(
+                                            id="password-current",
+                                            name="current_password",
+                                            type="password",
+                                            required=True,
+                                            max_length=256,
+                                            aria_label="Current password",
+                                            width="100%",
+                                        ),
+                                        align="start",
+                                        spacing="1",
+                                        width="100%",
+                                    ),
+                                    rx.vstack(
+                                        rx.el.label(
+                                            "New password",
+                                            html_for="password-new",
+                                            class_name="form-label",
+                                        ),
+                                        rx.input(
+                                            id="password-new",
+                                            name="new_password",
+                                            type="password",
+                                            min_length=12,
+                                            max_length=256,
+                                            required=True,
+                                            aria_label="New password",
+                                            width="100%",
+                                        ),
+                                        align="start",
+                                        spacing="1",
+                                        width="100%",
+                                    ),
+                                    rx.vstack(
+                                        rx.el.label(
+                                            "Confirm new password",
+                                            html_for="password-confirm",
+                                            class_name="form-label",
+                                        ),
+                                        rx.input(
+                                            id="password-confirm",
+                                            name="confirm_password",
+                                            type="password",
+                                            min_length=12,
+                                            max_length=256,
+                                            required=True,
+                                            aria_label="Confirm new password",
+                                            width="100%",
+                                        ),
+                                        align="start",
+                                        spacing="1",
+                                        width="100%",
+                                    ),
+                                    rx.button(
+                                        rx.cond(
+                                            UserHomeState.password_saving,
+                                            rx.hstack(
+                                                rx.spinner(size="1"),
+                                                rx.text("Updating…"),
+                                                spacing="2",
+                                            ),
+                                            "Change password",
+                                        ),
+                                        type="submit",
+                                        disabled=UserHomeState.password_saving,
+                                        width="100%",
+                                    ),
+                                    width="100%",
+                                    align="start",
+                                    spacing="4",
+                                ),
+                                on_submit=UserHomeState.change_password,
+                                reset_on_submit=True,
+                                width="100%",
+                            ),
+                            width="100%",
+                        ),
+                        columns={"initial": "1", "md": "2"},
+                        spacing="4",
+                        width="100%",
+                    ),
+                    rx.card(
+                        rx.vstack(
+                            rx.text(
+                                "Your cart and order history stay scoped to your account.",
+                                color="gray",
+                            ),
+                            rx.hstack(
+                                user_nav_button("Browse shop", "/user", "shop"),
+                                user_nav_button(
+                                    "View my orders",
+                                    "/user/orders",
+                                    "orders",
+                                    variant="soft",
+                                ),
+                                wrap="wrap",
+                                class_name="user-account-actions",
+                            ),
+                            align="start",
+                            spacing="3",
+                            width="100%",
+                        ),
+                        width="100%",
+                    ),
+                    width="100%",
+                    max_width="72rem",
+                    margin_x="auto",
+                    padding={"initial": "1.25rem", "md": "2.5rem"},
+                    spacing="4",
+                    align="center",
+                ),
+            ),
         ),
         width="100%",
         min_height="100vh",

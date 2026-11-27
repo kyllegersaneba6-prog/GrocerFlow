@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import reflex as rx
 
-from inventory_order.components.layout import app_header, loading_shell
+from inventory_order.components.layout import (
+    app_header,
+    app_toast_provider,
+    loading_shell,
+    user_nav_button,
+)
+from inventory_order.components.order_timeline import order_status_timeline
 from inventory_order.state.auth import AuthState
 from inventory_order.state.orders import OrderHistoryView, UserOrdersState
 
@@ -74,6 +80,11 @@ def _order_card(order: OrderHistoryView) -> rx.Component:
                 width="100%",
                 white_space="pre-wrap",
             ),
+            rx.cond(
+                order.status_history.length() > 0,
+                order_status_timeline(order.status_history),
+                rx.fragment(),
+            ),
             rx.separator(),
             rx.hstack(
                 rx.text("Order total", weight="bold"),
@@ -86,6 +97,79 @@ def _order_card(order: OrderHistoryView) -> rx.Component:
                 size="1",
                 color="gray",
                 class_name="receipt-payment-note",
+            ),
+            rx.cond(
+                order.return_request_status != "",
+                rx.vstack(
+                    rx.separator(),
+                    rx.hstack(
+                        rx.text("Return/refund request", weight="bold"),
+                        rx.spacer(),
+                        rx.badge(
+                            rx.cond(
+                                order.return_request_status == "pending",
+                                "Pending review",
+                                rx.cond(
+                                    order.return_request_status == "approved",
+                                    "Approved",
+                                    "Rejected",
+                                ),
+                            ),
+                            color_scheme=rx.cond(
+                                order.return_request_status == "approved",
+                                "green",
+                                rx.cond(
+                                    order.return_request_status == "rejected",
+                                    "red",
+                                    "orange",
+                                ),
+                            ),
+                            variant="soft",
+                        ),
+                    ),
+                    rx.text(
+                        "Reason: ",
+                        order.return_request_reason,
+                        size="2",
+                        white_space="pre-wrap",
+                    ),
+                    rx.cond(
+                        order.return_request_admin_note != "",
+                        rx.text(
+                            "Admin note: ",
+                            order.return_request_admin_note,
+                            color="gray",
+                            size="2",
+                            white_space="pre-wrap",
+                        ),
+                        rx.fragment(),
+                    ),
+                    rx.text(
+                        "Requested ",
+                        order.return_request_requested_at,
+                        color="gray",
+                        size="1",
+                    ),
+                    rx.cond(
+                        order.return_request_reviewed_by != "",
+                        rx.text(
+                            "Reviewed by ",
+                            order.return_request_reviewed_by,
+                            color="gray",
+                            size="1",
+                        ),
+                        rx.fragment(),
+                    ),
+                    rx.text(
+                        "This is a request record only; no payment or inventory change is processed.",
+                        color="gray",
+                        size="1",
+                    ),
+                    width="100%",
+                    align="start",
+                    spacing="2",
+                ),
+                rx.fragment(),
             ),
             rx.hstack(
                 rx.button(
@@ -132,6 +216,19 @@ def _order_card(order: OrderHistoryView) -> rx.Component:
                     ),
                     rx.fragment(),
                 ),
+                rx.cond(
+                    (order.status == "completed")
+                    & (order.return_request_status == ""),
+                    rx.button(
+                        "Request return/refund",
+                        on_click=UserOrdersState.open_return_request_form(
+                            order.order_id
+                        ),
+                        variant="soft",
+                        disabled=UserOrdersState.return_action_pending,
+                    ),
+                    rx.fragment(),
+                ),
                 width="100%",
                 wrap="wrap",
                 spacing="2",
@@ -150,9 +247,87 @@ def _order_card(order: OrderHistoryView) -> rx.Component:
     )
 
 
+def _return_request_form() -> rx.Component:
+    return rx.card(
+        rx.vstack(
+            rx.heading("Request return/refund", size="4"),
+            rx.text(
+                "Order ",
+                UserOrdersState.return_request_order_number,
+                " · Requests are available for completed orders only.",
+                color="gray",
+                size="2",
+            ),
+            rx.text_area(
+                value=UserOrdersState.return_request_reason,
+                on_change=UserOrdersState.set_return_request_reason,
+                max_length=1000,
+                rows="4",
+                placeholder="Explain why you are requesting a return or refund (10–1000 characters).",
+                aria_label="Reason for return or refund request",
+                width="100%",
+            ),
+            rx.text(
+                "Submitting records a request for Admin review. No payment is processed and stock is not returned automatically.",
+                color="gray",
+                size="1",
+            ),
+            rx.hstack(
+                rx.button(
+                    rx.cond(
+                        UserOrdersState.return_action_pending,
+                        rx.hstack(rx.spinner(size="2"), rx.text("Submitting…")),
+                        rx.text("Submit request"),
+                    ),
+                    on_click=UserOrdersState.submit_return_request,
+                    disabled=UserOrdersState.return_action_pending,
+                ),
+                rx.button(
+                    "Cancel",
+                    on_click=UserOrdersState.close_return_request_form,
+                    variant="soft",
+                    disabled=UserOrdersState.return_action_pending,
+                ),
+                spacing="3",
+                wrap="wrap",
+            ),
+            width="100%",
+            align="start",
+            spacing="3",
+        ),
+        width="100%",
+    )
+
+
+def _order_filter_button(label: str, category: str) -> rx.Component:
+    return rx.button(
+        label,
+        on_click=UserOrdersState.set_order_filter(category),
+        variant="soft",
+        class_name=rx.cond(
+            UserOrdersState.order_filter == category,
+            "orders-subnav-button is-active",
+            "orders-subnav-button",
+        ),
+    )
+
+
+def _orders_subnav() -> rx.Component:
+    return rx.hstack(
+        _order_filter_button("In progress", "in_progress"),
+        _order_filter_button("Completed", "completed"),
+        _order_filter_button("Return/Refund", "return_refund"),
+        _order_filter_button("Cancelled", "cancelled"),
+        width="100%",
+        wrap="wrap",
+        spacing="2",
+        class_name="orders-subnav",
+    )
+
+
 def order_history_page() -> rx.Component:
     private_page = rx.vstack(
-        rx.toast.provider(),
+        app_toast_provider(),
         app_header(role="user", active="orders", logout_handler=UserOrdersState.logout),
         rx.vstack(
             rx.vstack(
@@ -169,28 +344,102 @@ def order_history_page() -> rx.Component:
                 rx.fragment(),
             ),
             rx.cond(
-                UserOrdersState.is_loading_orders,
-                rx.center(rx.spinner(), min_height="15rem", width="100%"),
-                rx.cond(
-                    UserOrdersState.orders == [],
-                    rx.center(
-                        rx.vstack(
-                            rx.heading("No orders yet", size="4"),
-                            rx.text("Orders you place will appear here.", color="gray"),
-                            rx.link(rx.button("Browse products"), href="/user"),
-                            align="center",
-                            spacing="3",
-                        ),
-                        min_height="18rem",
-                        width="100%",
-                    ),
+                UserOrdersState.is_loading_orders
+                | (AuthState.pending_navigation == "orders"),
+                rx.center(
                     rx.vstack(
-                        rx.foreach(UserOrdersState.orders, _order_card),
-                        width="100%",
-                        align="stretch",
-                        spacing="4",
+                        rx.spinner(size="3"),
+                        rx.text("Loading your order history…", color="gray"),
+                        align="center",
+                        spacing="3",
                     ),
+                    min_height="26rem",
+                    width="100%",
                 ),
+                rx.vstack(
+                    rx.cond(
+                        UserOrdersState.return_request_order_id != None,
+                        _return_request_form(),
+                        rx.fragment(),
+                    ),
+                    _orders_subnav(),
+                    rx.cond(
+                        UserOrdersState.filtered_orders == [],
+                        rx.center(
+                            rx.vstack(
+                                rx.heading(
+                                    rx.cond(
+                                        UserOrdersState.orders == [],
+                                        "No orders yet",
+                                        UserOrdersState.order_filter_empty_message,
+                                    ),
+                                    size="4",
+                                ),
+                                rx.cond(
+                                    UserOrdersState.orders == [],
+                                    rx.text(
+                                        "Orders you place will appear here.",
+                                        color="gray",
+                                    ),
+                                    rx.fragment(),
+                                ),
+                                rx.cond(
+                                    UserOrdersState.orders == [],
+                                    user_nav_button("Browse products", "/user", "shop"),
+                                    rx.fragment(),
+                                ),
+                                align="center",
+                                spacing="3",
+                            ),
+                            min_height="18rem",
+                            width="100%",
+                        ),
+                        rx.vstack(
+                            rx.foreach(UserOrdersState.filtered_orders, _order_card),
+                            width="100%",
+                            align="stretch",
+                            spacing="4",
+                        ),
+                    ),
+                    width="100%",
+                    align="stretch",
+                    spacing="4",
+                ),
+            ),
+            width="100%",
+            max_width="58rem",
+            margin_x="auto",
+            align="stretch",
+            padding={"initial": "1rem", "md": "2rem"},
+            spacing="5",
+        ),
+        width="100%",
+        min_height="100vh",
+        align="start",
+        spacing="0",
+        class_name="app-page",
+    )
+    loading_page = rx.vstack(
+        app_toast_provider(),
+        app_header(role="user", active="orders", logout_handler=UserOrdersState.logout),
+        rx.vstack(
+            rx.vstack(
+                rx.heading("My orders", size="7", class_name="user-page-title"),
+                rx.text("Order history for your account, including saved item prices.", color="gray"),
+                align="center",
+                spacing="1",
+                width="100%",
+                text_align="center",
+            ),
+            rx.center(
+                rx.vstack(
+                    rx.spinner(size="3"),
+                    rx.text("Loading your order history…", color="gray"),
+                    align="center",
+                    spacing="3",
+                ),
+                min_height="50vh",
+                width="100%",
             ),
             width="100%",
             max_width="58rem",
@@ -211,16 +460,10 @@ def order_history_page() -> rx.Component:
         rx.cond(
             AuthState.auth_status == "user",
             rx.cond(
-                UserOrdersState.orders_owner_username == AuthState.username,
+                (UserOrdersState.orders_owner_username == AuthState.username)
+                | (UserOrdersState.orders_error != ""),
                 private_page,
-                rx.center(
-                    rx.vstack(
-                        rx.spinner(),
-                        rx.text("Loading your order history…"),
-                        align="center",
-                    ),
-                    min_height="100vh",
-                ),
+                loading_page,
             ),
             rx.center(rx.text("Access denied. Redirecting…"), min_height="100vh"),
         ),

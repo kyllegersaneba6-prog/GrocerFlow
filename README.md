@@ -135,6 +135,19 @@ restoration, and stock movement records commit together; processing and complete
 orders cannot be cancelled. Cancelled orders remain in history, exports, and stock
 audit records, while the sales dashboard excludes them from order-value totals.
 
+Users can submit one return/refund request for an owned, completed, non-cancelled
+order. Admins can review requests in the Return/Refund queue, approve them, or
+reject them with a required reason; the decision and reviewer are recorded. This
+is an order-history workflow only: checkout does not collect payment, and approving
+a request does not move money or return stock automatically.
+
+Each new checkout also records its initial Pending status, and every later Admin
+status change or User/Admin cancellation adds an immutable status-history entry
+with its UTC time, username snapshot, and role in the same database transaction.
+Existing orders receive a migration-time snapshot of their current status. Earlier
+status changes and their actors cannot be reconstructed when the previous database
+did not record them.
+
 The Admin **Suppliers & receiving** page stores supplier contacts and records a
 delivery with one or more product quantities, an optional supplier reference, and
 notes. Saving a delivery atomically creates its receipt, increases product stock,

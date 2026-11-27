@@ -38,6 +38,22 @@ class OrderInventorySyncState(rx.SharedState):
         await self._link_to(ADMIN_ORDER_STOCK_FEED)
         return True
 
+    async def _link_user_client(self) -> bool:
+        """Join the invalidation feed after validating the persisted User session."""
+        client_token = self.router.session.client_token
+        try:
+            async with SessionFactory.begin() as session:
+                await require_role(
+                    session,
+                    client_token=client_token,
+                    role="user",
+                )
+        except (AuthenticationRequired, AuthorizationDenied):
+            return False
+
+        await self._link_to(ADMIN_ORDER_STOCK_FEED)
+        return True
+
     async def _publish_user_order_change(self, *, order_id: int) -> bool:
         """Signal a committed order or stock change for an owned User order."""
         client_token = self.router.session.client_token

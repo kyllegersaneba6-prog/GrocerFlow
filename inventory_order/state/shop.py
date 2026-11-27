@@ -94,6 +94,7 @@ class ShopState(AuthState):
     catalog_search: str = ""
     cart_busy: bool = False
     is_loading: bool = False
+    pending_add_product_id: int | None = None
     notice: str = ""
     notice_kind: str = "info"
     quantity_editor_open: bool = False
@@ -102,6 +103,7 @@ class ShopState(AuthState):
     quantity_draft: str = "1"
     quantity_error: str = ""
     checkout_confirmation_open: bool = False
+    checkout_review_pending: bool = False
     checkout_busy: bool = False
     checkout_price_warning: str = ""
     checkout_inventory_warning: str = ""
@@ -245,35 +247,49 @@ class ShopState(AuthState):
 
     async def load_shop(self) -> EventSpec | None:
         """Page-load handler; protect the view before querying product data."""
-        authorized, redirect_to = await self._authorize_user()
-        if not authorized:
-            return rx.redirect(redirect_to or "/login")
         self.is_loading = True
-        self.notice = ""
-        self.notice_kind = "info"
         try:
+            authorized, redirect_to = await self._authorize_user()
+            if not authorized:
+                return rx.redirect(redirect_to or "/login")
+            await self._link_user_notification_feed()
+            self.notice = ""
+            self.notice_kind = "info"
             await self._refresh_catalog_and_cart()
+            if self.notice:
+                return rx.toast.info(self.notice, duration=5000)
         except SQLAlchemyError:
             self.notice = "Catalog could not be loaded. Please try again."
             self.notice_kind = "error"
             return rx.toast.error(self.notice)
         finally:
             self.is_loading = False
+            self.pending_navigation = ""
         return None
 
     async def refresh_shop(self) -> EventSpec | None:
         return await self.load_shop()
 
+    def begin_shop_refresh(self) -> None:
+        """Show the refresh spinner before the catalog query starts."""
+        if not self.cart_busy and not self.checkout_busy:
+            self.is_loading = True
+
+    def begin_add_to_cart(self, product_id: int) -> None:
+        """Mark the product whose Add to cart button was clicked."""
+        if not (self.cart_busy or self.checkout_busy or self.is_loading):
+            self.pending_add_product_id = product_id
+
     async def add_to_cart(self, product_id: int) -> EventSpec | None:
         """Add one unit after checking current product status and stock in SQLite."""
-        authorized, redirect_to = await self._authorize_user()
-        if not authorized:
-            return rx.redirect(redirect_to or "/login")
-        retry_block = self._block_cart_change_during_checkout_retry()
-        if retry_block is not None:
-            return retry_block
         self.cart_busy = True
         try:
+            authorized, redirect_to = await self._authorize_user()
+            if not authorized:
+                return rx.redirect(redirect_to or "/login")
+            retry_block = self._block_cart_change_during_checkout_retry()
+            if retry_block is not None:
+                return retry_block
             async with SessionFactory() as session:
                 product = await get_available_product(session, product_id=product_id)
                 current_quantity = self._cart_quantities.get(product_id, 0)
@@ -300,6 +316,7 @@ class ShopState(AuthState):
             return rx.toast.error(self.notice)
         finally:
             self.cart_busy = False
+            self.pending_add_product_id = None
 
         self._reset_checkout_attempt()
         self.notice = "Item added to your cart."
@@ -518,7 +535,20 @@ class ShopState(AuthState):
         if authorized:
             self.catalog_search = value
 
+    def begin_checkout_review(self) -> None:
+        """Publish checkout-review loading state before querying the cart."""
+        if not self.cart_busy and not self.checkout_busy:
+            self.checkout_review_pending = True
+
     async def start_checkout(self) -> EventSpec | None:
+        """Keep the Review checkout spinner active for the quote lookup."""
+        self.checkout_review_pending = True
+        try:
+            return await self._start_checkout()
+        finally:
+            self.checkout_review_pending = False
+
+    async def _start_checkout(self) -> EventSpec | None:
         """Reload the quote and open the explicit order confirmation panel."""
         authorized, redirect_to = await self._authorize_user()
         if not authorized:

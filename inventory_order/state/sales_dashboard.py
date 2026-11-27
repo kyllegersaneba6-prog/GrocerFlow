@@ -121,6 +121,8 @@ class SalesDashboardState(AuthState):
             self.dashboard_sync_warning = (
                 "Live updates could not be connected. Use Refresh to reload the summary."
             )
+            self.dashboard_revision += 1
+            return rx.toast.warning(self.dashboard_sync_warning, duration=5000)
         self.dashboard_revision += 1
         return None
 

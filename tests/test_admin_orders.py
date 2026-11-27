@@ -7,11 +7,12 @@ from collections.abc import Coroutine
 from typing import Any, TypeVar
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from reflex.istate.data import SessionData
 
-from inventory_order.models import Order, Product
+from inventory_order.models import Order, OrderStatusEvent, Product
 from inventory_order.services.authentication import (
     authenticate,
     create_demo_user,
@@ -168,7 +169,19 @@ def test_only_admin_can_change_order_status_through_direct_event(
         )
         async with session_factory() as session:
             saved = await session.get(Order, checkout.order_id)
+            status_events = list(
+                (
+                    await session.scalars(
+                        select(OrderStatusEvent)
+                        .where(OrderStatusEvent.order_id == checkout.order_id)
+                        .order_by(OrderStatusEvent.changed_at, OrderStatusEvent.id)
+                    )
+                ).all()
+            )
         assert saved is not None and saved.status == "processing"
+        assert [event.status for event in status_events] == ["pending", "processing"]
+        assert status_events[-1].actor_username_snapshot == "orders.admin"
+        assert status_events[-1].actor_role == "admin"
 
         await AdminOrdersState.change_order_status.fn(
             admin_state,

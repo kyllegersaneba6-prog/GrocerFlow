@@ -12,6 +12,12 @@ from inventory_order.models import Order, OrderItem, Product, User
 from inventory_order.models.base import utc_now_naive
 from inventory_order.services.catalog import MAX_STORED_INTEGER
 from inventory_order.services.stock_history import record_stock_movement
+from inventory_order.services.order_status_history import (
+    OrderStatusHistoryEntry,
+    list_order_status_events,
+    record_order_status_event,
+)
+from inventory_order.services.notifications import notify_user_order_status
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +37,7 @@ class OrderHistoryEntry:
     total_centavos: int
     created_at: datetime
     items: tuple[OrderHistoryItem, ...]
+    status_history: tuple[OrderStatusHistoryEntry, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +53,10 @@ class AdminOrderEntry:
     created_at: datetime
     updated_at: datetime
     items: tuple[OrderHistoryItem, ...]
+    cancelled_by_username_snapshot: str | None
+    cancelled_by_role: str | None
+    cancelled_at: datetime | None
+    status_history: tuple[OrderStatusHistoryEntry, ...]
 
 
 class OrderNotFoundError(LookupError):
@@ -101,6 +112,10 @@ async def list_user_orders(
                 line_total_centavos=item.line_total_centavos,
             )
         )
+    status_history_by_order = await list_order_status_events(
+        session,
+        order_ids=order_ids,
+    )
 
     return [
         OrderHistoryEntry(
@@ -110,6 +125,7 @@ async def list_user_orders(
             total_centavos=order.total_centavos,
             created_at=order.created_at,
             items=tuple(items_by_order[order.id]),
+            status_history=status_history_by_order.get(order.id, ()),
         )
         for order in orders
     ]
@@ -145,6 +161,10 @@ async def list_admin_orders(session: AsyncSession) -> list[AdminOrderEntry]:
                 line_total_centavos=item.line_total_centavos,
             )
         )
+    status_history_by_order = await list_order_status_events(
+        session,
+        order_ids=order_ids,
+    )
 
     return [
         AdminOrderEntry(
@@ -157,6 +177,10 @@ async def list_admin_orders(session: AsyncSession) -> list[AdminOrderEntry]:
             created_at=order.created_at,
             updated_at=order.updated_at,
             items=tuple(items_by_order[order.id]),
+            cancelled_by_username_snapshot=order.cancelled_by_username_snapshot,
+            cancelled_by_role=order.cancelled_by_role,
+            cancelled_at=order.cancelled_at,
+            status_history=status_history_by_order.get(order.id, ()),
         )
         for order, customer in order_customers
     ]
@@ -167,8 +191,11 @@ async def set_order_status(
     *,
     order_id: int,
     status: str,
+    actor_user_id: int,
+    actor_username: str,
+    actor_role: str,
 ) -> Order:
-    """Set a supported Admin-managed status; this does not adjust inventory."""
+    """Set an Admin-managed status and record its actor without changing stock."""
     if isinstance(order_id, bool) or not isinstance(order_id, int) or order_id < 1:
         raise OrderNotFoundError("Order was not found.")
     if not isinstance(status, str):
@@ -176,18 +203,62 @@ async def set_order_status(
     normalized_status = status.strip().casefold()
     if normalized_status not in ORDER_STATUSES:
         raise InvalidOrderStatusError("Choose Pending, Processing, or Completed.")
+    if (
+        isinstance(actor_user_id, bool)
+        or not isinstance(actor_user_id, int)
+        or actor_user_id < 1
+        or not isinstance(actor_username, str)
+        or not actor_username.strip()
+        or len(actor_username.strip()) > 64
+        or actor_role != "admin"
+    ):
+        raise InvalidOrderStatusError("Only a valid Admin can update an order status.")
+
+    order = await session.scalar(
+        select(Order).where(Order.id == order_id).with_for_update()
+    )
+    if order is None:
+        raise OrderNotFoundError("Order was not found.")
+    if order.is_cancelled:
+        raise InvalidOrderStatusError("A cancelled order cannot be changed.")
+    if order.status == normalized_status:
+        return order
+
+    changed_at = utc_now_naive()
     result = await session.execute(
         update(Order)
-        .where(Order.id == order_id, Order.is_cancelled.is_(False))
-        .values(status=normalized_status, updated_at=utc_now_naive())
+        .where(
+            Order.id == order_id,
+            Order.is_cancelled.is_(False),
+            Order.status == order.status,
+        )
+        .values(status=normalized_status, updated_at=changed_at)
     )
     if result.rowcount != 1:
-        order = await session.get(Order, order_id, populate_existing=True)
-        if order is None:
+        latest_order = await session.get(Order, order_id, populate_existing=True)
+        if latest_order is None:
             raise OrderNotFoundError("Order was not found.")
-        if order.is_cancelled:
+        if latest_order.is_cancelled:
             raise InvalidOrderStatusError("A cancelled order cannot be changed.")
-        raise OrderNotFoundError("Order was not found.")
+        if latest_order.status == normalized_status:
+            return latest_order
+        raise InvalidOrderStatusError(
+            "The order status changed during this update. Refresh and try again."
+        )
+    await record_order_status_event(
+        session,
+        order_id=order_id,
+        status=normalized_status,
+        actor_user_id=actor_user_id,
+        actor_username=actor_username,
+        actor_role=actor_role,
+        changed_at=changed_at,
+    )
+    await notify_user_order_status(
+        session,
+        order=order,
+        status=normalized_status,
+    )
     order = await session.get(Order, order_id, populate_existing=True)
     if order is None:
         raise OrderNotFoundError("Order was not found.")
@@ -304,5 +375,19 @@ async def cancel_order(
             order_number=order.order_number,
         )
 
+    await record_order_status_event(
+        session,
+        order_id=order.id,
+        status="cancelled",
+        actor_user_id=actor_user_id,
+        actor_username=actor_username,
+        actor_role=actor_role,
+        changed_at=cancelled_at,
+    )
+    await notify_user_order_status(
+        session,
+        order=order,
+        status="cancelled",
+    )
     await session.flush()
     return order

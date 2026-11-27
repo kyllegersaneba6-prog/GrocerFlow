@@ -37,6 +37,7 @@ from inventory_order.services.stock_history import (
     StockMovementValidationError,
     record_stock_movement,
 )
+from inventory_order.services.notifications import notify_admins_low_stock_transition
 from inventory_order.settings import (
     DEFAULT_LOW_STOCK_THRESHOLD,
     DEFAULT_OVER_STOCK_THRESHOLD,
@@ -339,6 +340,7 @@ class InventoryState(AuthState):
         self.form_error = ""
         committed = False
         movement_recorded = False
+        notification_created = False
         try:
             price_centavos = parse_price_to_centavos(self.form_price_php)
             stock = parse_nonnegative_integer(self.form_stock, field_name="Stock")
@@ -368,6 +370,15 @@ class InventoryState(AuthState):
                         low_stock_threshold=low_threshold,
                         over_stock_threshold=over_threshold,
                     )
+                    notification_created = bool(
+                        await notify_admins_low_stock_transition(
+                            session,
+                            product=product,
+                            previous_stock=None,
+                            previous_threshold=None,
+                            previous_active=False,
+                        )
+                    )
                     if stock > 0:
                         await record_stock_movement(
                             session,
@@ -387,6 +398,8 @@ class InventoryState(AuthState):
                         product_id=self.editing_product_id,
                     )
                     previous_stock = existing_product.stock
+                    previous_threshold = existing_product.low_stock_threshold
+                    previous_active = existing_product.is_active
                     product = await update_product(
                         session,
                         product_id=self.editing_product_id,
@@ -399,6 +412,15 @@ class InventoryState(AuthState):
                         low_stock_threshold=low_threshold,
                         over_stock_threshold=over_threshold,
                         is_active=self.form_is_active,
+                    )
+                    notification_created = bool(
+                        await notify_admins_low_stock_transition(
+                            session,
+                            product=product,
+                            previous_stock=previous_stock,
+                            previous_threshold=previous_threshold,
+                            previous_active=previous_active,
+                        )
                     )
                     if previous_stock != product.stock:
                         await record_stock_movement(
@@ -414,7 +436,7 @@ class InventoryState(AuthState):
                         movement_recorded = True
                     success_message = "Product updated."
             committed = True
-            if movement_recorded:
+            if movement_recorded or notification_created:
                 await self._publish_stock_change()
             await self._refresh_products()
         except (AuthenticationRequired, AuthorizationDenied):
@@ -493,6 +515,7 @@ class InventoryState(AuthState):
             return rx.toast.error(self.stock_error)
         committed = False
         movement_recorded = False
+        notification_created = False
         try:
             stock = parse_nonnegative_integer(
                 self.stock_new_value,
@@ -509,10 +532,19 @@ class InventoryState(AuthState):
                     product_id=self.stock_product_id,
                 )
                 previous_stock = existing_product.stock
+                previous_threshold = existing_product.low_stock_threshold
                 product = await set_product_stock(
                     session,
                     product_id=self.stock_product_id,
                     stock=stock,
+                )
+                notification_created = bool(
+                    await notify_admins_low_stock_transition(
+                        session,
+                        product=product,
+                        previous_stock=previous_stock,
+                        previous_threshold=previous_threshold,
+                    )
                 )
                 if previous_stock != product.stock:
                     await record_stock_movement(
@@ -528,7 +560,7 @@ class InventoryState(AuthState):
                     movement_recorded = True
                 product_name = product.name
             committed = True
-            if movement_recorded:
+            if movement_recorded or notification_created:
                 await self._publish_stock_change()
             await self._refresh_products()
         except (AuthenticationRequired, AuthorizationDenied):

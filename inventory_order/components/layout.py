@@ -5,10 +5,195 @@ from __future__ import annotations
 from typing import Any, Literal
 
 import reflex as rx
+from reflex_components_sonner.toast import ToastProps
 
-from inventory_order.state.auth import AuthState
+from inventory_order.state.auth import AuthState, NotificationView
 
 Role = Literal["admin", "user"]
+
+
+def app_toast_provider() -> rx.Component:
+    """Use a short, consistent lifetime for app action notifications."""
+    return rx.toast.provider(toast_options=ToastProps(duration=5000))
+
+
+def user_nav_button(
+    label: str,
+    href: str,
+    destination: str,
+    *,
+    variant: str = "solid",
+    size: str = "2",
+    width: str | None = None,
+    class_name: str | None = None,
+) -> rx.Component:
+    """Track a User route change so its page can show a centered loader."""
+    button_props: dict[str, Any] = {
+        "variant": variant,
+        "size": size,
+    }
+    if width is not None:
+        button_props["width"] = width
+    if class_name is not None:
+        button_props["class_name"] = class_name
+
+    return rx.button(
+        label,
+        on_click=[
+            AuthState.begin_user_navigation(destination),
+            rx.redirect(href),
+        ],
+        disabled=AuthState.pending_navigation != "",
+        **button_props,
+    )
+
+
+def _notification_item(notification: NotificationView) -> rx.Component:
+    """Render one private notification with its matching destination and read action."""
+    return rx.card(
+        rx.vstack(
+            rx.hstack(
+                rx.link(
+                    rx.text(notification.title, weight="bold", size="2"),
+                    href=notification.href,
+                ),
+                rx.spacer(),
+                rx.badge(
+                    rx.cond(notification.is_read, "Read", "New"),
+                    color_scheme=rx.cond(notification.is_read, "gray", "indigo"),
+                    variant="soft",
+                ),
+                width="100%",
+                align="center",
+            ),
+            rx.text(notification.message, size="2", color="gray", width="100%"),
+            rx.hstack(
+                rx.text(notification.created_at_display, size="1", color="gray"),
+                rx.spacer(),
+                rx.cond(
+                    notification.is_read,
+                    rx.fragment(),
+                    rx.button(
+                        "Mark read",
+                        on_click=AuthState.mark_notification_read(
+                            notification.notification_id
+                        ),
+                        variant="ghost",
+                        size="1",
+                    ),
+                ),
+                width="100%",
+                align="center",
+            ),
+            align="start",
+            spacing="2",
+            width="100%",
+        ),
+        width="100%",
+    )
+
+
+def _notifications_menu() -> rx.Component:
+    """Show persisted account notifications and the current unread count."""
+    projection = AuthState.notification_projection
+    return rx.popover.root(
+        rx.popover.trigger(
+            rx.button(
+                rx.hstack(
+                    rx.icon("bell", size=18),
+                    rx.cond(
+                        projection.unread_count > 0,
+                        rx.badge(
+                            projection.unread_count,
+                            color_scheme="indigo",
+                            variant="solid",
+                        ),
+                        rx.fragment(),
+                    ),
+                    align="center",
+                    spacing="2",
+                ),
+                aria_label="Notifications",
+                title="Notifications",
+                variant="soft",
+                size="2",
+            )
+        ),
+        rx.popover.content(
+            rx.vstack(
+                rx.hstack(
+                    rx.text("Notifications", weight="bold", size="3"),
+                    rx.spacer(),
+                    rx.cond(
+                        projection.unread_count > 0,
+                        rx.badge(
+                            projection.unread_count,
+                            " unread",
+                            color_scheme="indigo",
+                            variant="soft",
+                        ),
+                        rx.fragment(),
+                    ),
+                    width="100%",
+                    align="center",
+                ),
+                rx.cond(
+                    projection.error != "",
+                    rx.text(projection.error, size="2", color="red", role="alert"),
+                    rx.fragment(),
+                ),
+                rx.cond(
+                    projection.notifications.length() > 0,
+                    rx.vstack(
+                        rx.foreach(projection.notifications, _notification_item),
+                        align="stretch",
+                        spacing="2",
+                        width="100%",
+                        max_height="25rem",
+                        overflow_y="auto",
+                    ),
+                    rx.text("No notifications yet.", size="2", color="gray"),
+                ),
+                align="start",
+                spacing="3",
+                width="100%",
+            ),
+            side="bottom",
+            align="end",
+            side_offset=8,
+            width="min(24rem, calc(100vw - 2rem))",
+        ),
+    )
+
+
+def _nav_item(
+    *,
+    label: str,
+    href: str,
+    key: str,
+    active: str,
+    role: Role,
+) -> rx.Component:
+    """Render one navigation item, with pending feedback for User pages."""
+    if role == "admin":
+        return rx.link(
+            rx.button(
+                label,
+                variant="solid" if key == active else "ghost",
+                size="2",
+                class_name="app-nav-button",
+            ),
+            href=href,
+        )
+
+    return user_nav_button(
+        label,
+        href,
+        key,
+        variant="solid" if key == active else "ghost",
+        size="2",
+        class_name="app-nav-button",
+    )
 
 
 def _logout_confirmation(logout_handler: Any) -> rx.Component:
@@ -121,6 +306,7 @@ def app_header(
     account_controls = []
     if trailing_action is not None:
         account_controls.append(trailing_action)
+    account_controls.append(_notifications_menu())
     account_controls.append(_settings_menu(role_label, logout_handler))
 
     return rx.box(
@@ -152,14 +338,12 @@ def app_header(
             ),
             rx.flex(
                 *(
-                    rx.link(
-                        rx.button(
-                            label,
-                            variant="solid" if key == active else "ghost",
-                            size="2",
-                            class_name="app-nav-button",
-                        ),
+                    _nav_item(
+                        label=label,
                         href=href,
+                        key=key,
+                        active=active,
+                        role=role,
                     )
                     for label, href, key in links
                 ),

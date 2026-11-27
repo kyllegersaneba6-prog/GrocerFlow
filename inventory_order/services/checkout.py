@@ -15,6 +15,11 @@ from inventory_order.models import Order, OrderItem, Product, User
 from inventory_order.models.base import utc_now_naive
 from inventory_order.services.catalog import MAX_STORED_INTEGER
 from inventory_order.services.stock_history import record_stock_movement
+from inventory_order.services.order_status_history import record_order_status_event
+from inventory_order.services.notifications import (
+    notify_admins_low_stock_transition,
+    notify_admins_new_order,
+)
 
 
 class CheckoutError(ValueError):
@@ -207,6 +212,20 @@ async def create_order_from_cart(
             # Insert first: this acquires SQLite's serialized writer slot and the
             # unique key makes retries of this attempt idempotent.
             await session.flush()
+            await record_order_status_event(
+                session,
+                order_id=order.id,
+                status="pending",
+                actor_user_id=actor.id,
+                actor_username=actor.username,
+                actor_role=actor.role,
+                changed_at=order.created_at,
+            )
+            await notify_admins_new_order(
+                session,
+                order=order,
+                customer_username=actor.username,
+            )
 
             total_centavos = 0
             order_lines: list[OrderItem] = []
@@ -249,6 +268,12 @@ async def create_order_from_cart(
                     )
                 stock_after = product.stock
                 stock_before = stock_after + quantity
+                await notify_admins_low_stock_transition(
+                    session,
+                    product=product,
+                    previous_stock=stock_before,
+                    previous_threshold=product.low_stock_threshold,
+                )
                 await record_stock_movement(
                     session,
                     product=product,

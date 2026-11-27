@@ -410,6 +410,7 @@ def test_admin_inventory_events_update_ui_state_and_reject_user_direct_calls(
         await InventoryState.begin_stock_change.fn(state, product_id)
         assert state.stock_new_value == "6"
         await InventoryState.set_stock_new_value.fn(state, "5")
+        await InventoryState.set_stock_reason.fn(state, "Physical count correction")
         await InventoryState.save_stock_change.fn(state)
         updated_row = next(row for row in state.products if row.id == product_id)
         assert updated_row.stock == 5
