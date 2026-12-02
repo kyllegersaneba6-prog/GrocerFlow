@@ -14,7 +14,10 @@ Role = Literal["admin", "user"]
 
 def app_toast_provider() -> rx.Component:
     """Use a short, consistent lifetime for app action notifications."""
-    return rx.toast.provider(toast_options=ToastProps(duration=5000))
+    return rx.toast.provider(
+        close_button=False,
+        toast_options=ToastProps(duration=5000, close_button=False),
+    )
 
 
 def user_nav_button(
@@ -162,6 +165,7 @@ def _notifications_menu() -> rx.Component:
             align="end",
             side_offset=8,
             width="min(24rem, calc(100vw - 2rem))",
+            class_name="app-popover-content",
         ),
     )
 
@@ -223,6 +227,7 @@ def _logout_confirmation(logout_handler: Any) -> rx.Component:
                 width="100%",
             ),
             max_width="28rem",
+            class_name="app-dialog-content",
         ),
     )
 
@@ -273,6 +278,7 @@ def _settings_menu(role_label: str, logout_handler: Any) -> rx.Component:
             side="bottom",
             align="end",
             side_offset=8,
+            class_name="app-popover-content",
             width="16rem",
         ),
     )
@@ -291,7 +297,6 @@ def app_header(
             ("Dashboard", "/admin", "dashboard"),
             ("Inventory", "/admin/inventory", "inventory"),
             ("Stock history", "/admin/stock-history", "stock-history"),
-            ("Suppliers", "/admin/suppliers", "suppliers"),
             ("Orders", "/admin/orders", "orders"),
         )
         role_label = "Admin"
@@ -389,5 +394,5 @@ def loading_shell(message: str = "Checking access…") -> rx.Component:
         min_height="100vh",
         width="100%",
         background_color="var(--gray-2)",
-        class_name="auth-loading-shell",
+        class_name="auth-loading-shell app-loading-state",
     )

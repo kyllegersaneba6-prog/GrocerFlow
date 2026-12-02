@@ -1,4 +1,4 @@
-"""Admin-only live projection of daily and weekly order sales summaries."""
+"""Admin-only live projection of daily, weekly, monthly and yearly sales."""
 
 from __future__ import annotations
 
@@ -40,6 +40,12 @@ class SalesDashboardProjection:
     week_label: str
     week_order_count: int
     week_order_value_display: str
+    month_label: str
+    month_order_count: int
+    month_order_value_display: str
+    year_label: str
+    year_order_count: int
+    year_order_value_display: str
     top_products: list[DashboardProductRow]
     error: str
 
@@ -52,6 +58,12 @@ def _empty_projection(error: str = "") -> SalesDashboardProjection:
         week_label="",
         week_order_count=0,
         week_order_value_display=format_price(0),
+        month_label="",
+        month_order_count=0,
+        month_order_value_display=format_price(0),
+        year_label="",
+        year_order_count=0,
+        year_order_value_display=format_price(0),
         top_products=[],
         error=error,
     )
@@ -80,7 +92,7 @@ class SalesDashboardState(AuthState):
         except (AuthenticationRequired, AuthorizationDenied):
             return _empty_projection()
         except SQLAlchemyError:
-            return _empty_projection("Sales summary could not be loaded. Please refresh.")
+            return _empty_projection("Sales summary could not be loaded. Please try again later.")
 
         return SalesDashboardProjection(
             today_label=data.today_label,
@@ -89,6 +101,12 @@ class SalesDashboardState(AuthState):
             week_label=data.week_label,
             week_order_count=data.week_order_count,
             week_order_value_display=format_price(data.week_order_value_centavos),
+            month_label=data.month_label,
+            month_order_count=data.month_order_count,
+            month_order_value_display=format_price(data.month_order_value_centavos),
+            year_label=data.year_label,
+            year_order_count=data.year_order_count,
+            year_order_value_display=format_price(data.year_order_value_centavos),
             top_products=[
                 DashboardProductRow(
                     sku=product.sku,
@@ -119,22 +137,9 @@ class SalesDashboardState(AuthState):
             self.dashboard_sync_warning = ""
         except Exception:
             self.dashboard_sync_warning = (
-                "Live updates could not be connected. Use Refresh to reload the summary."
+                "Live updates could not be connected. The summary may not update automatically."
             )
             self.dashboard_revision += 1
             return rx.toast.warning(self.dashboard_sync_warning, duration=5000)
-        self.dashboard_revision += 1
-        return None
-
-    async def refresh_dashboard(self) -> EventSpec | None:
-        """Force a fresh server-side aggregate query for this Admin session."""
-        try:
-            principal, redirect_to = await self._require_current_role("admin")
-        except SQLAlchemyError:
-            self.auth_status = "anonymous"
-            self.username = ""
-            principal, redirect_to = None, "/login"
-        if principal is None:
-            return rx.redirect(redirect_to or "/login")
         self.dashboard_revision += 1
         return None

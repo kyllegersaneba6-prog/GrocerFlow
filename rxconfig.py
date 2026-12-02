@@ -12,6 +12,14 @@ from dotenv import load_dotenv
 PROJECT_ROOT = Path(__file__).resolve().parent
 load_dotenv(PROJECT_ROOT / ".env", override=False)
 
+# The Reflex dev watcher watches top-level files by default. SQLite's WAL and
+# shared-memory sidecars change during normal reads/writes, so limit backend
+# reload watching to the app source and its config file.
+os.environ.setdefault(
+    "REFLEX_HOT_RELOAD_OVERRIDE_PATHS",
+    "inventory_order:rxconfig.py",
+)
+
 config = rx.Config(
     app_name="inventory_order",
     default_color_mode="dark",

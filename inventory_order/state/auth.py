@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -38,6 +39,9 @@ from inventory_order.services.authentication import (
 from inventory_order.state.sync import OrderInventorySyncState
 
 
+logger = logging.getLogger(__name__)
+
+
 @dataclass(frozen=True, slots=True)
 class NotificationView:
     """Safe notification details for the signed-in recipient's header menu."""
@@ -62,6 +66,11 @@ class NotificationProjection:
 
 def _home_for_role(role: str) -> str:
     return "/admin" if role == "admin" else "/user"
+
+
+LOGIN_LOCKOUT_MESSAGE = (
+    "Too many sign-in attempts. Please wait 1 minute before trying again."
+)
 
 
 class AuthState(rx.State):
@@ -198,8 +207,7 @@ class AuthState(rx.State):
         """Authenticate credentials; role is always loaded from the database."""
         now = time.time()
         if now < self._blocked_until_epoch:
-            self.auth_message = "Too many sign-in attempts. Please wait before trying again."
-            return None
+            return rx.toast.error(LOGIN_LOCKOUT_MESSAGE)
 
         identifier = form_data.get("identifier", "")
         password = form_data.get("password", "")
@@ -219,13 +227,11 @@ class AuthState(rx.State):
             if self._login_failures >= 5:
                 self._blocked_until_epoch = now + 60
                 self._login_failures = 0
-            self.auth_message = "Username/email or password is incorrect."
             self.login_pending = False
-            return None
+            return rx.toast.error("Username/email or password is incorrect.")
         except (SQLAlchemyError, ValueError):
-            self.auth_message = "Sign-in could not be completed. Please try again."
             self.login_pending = False
-            return None
+            return rx.toast.error("Sign-in could not be completed. Please try again.")
 
         self._login_failures = 0
         self._blocked_until_epoch = 0.0
@@ -272,9 +278,16 @@ class AuthState(rx.State):
         except AccountValidationError as exc:
             self.auth_message = str(exc)
             return None
-        except SQLAlchemyError:
-            self.auth_message = "Registration could not be completed. Please try again."
-            return None
+        except SQLAlchemyError as exc:
+            database_error = getattr(exc, "orig", None)
+            logger.error(
+                "Public account registration database failure (%s): %s",
+                type(database_error or exc).__name__,
+                str(database_error or "database operation failed"),
+            )
+            return rx.toast.error(
+                "Registration could not be completed. Please try again."
+            )
         finally:
             self.register_pending = False
 
@@ -361,6 +374,8 @@ class UserHomeState(AuthState):
     view_message: str = ""
     profile_username: str = ""
     profile_email: str = ""
+    profile_confirm_open: bool = False
+    profile_current_password: str = ""
     account_loading: bool = False
     account_load_error: str = ""
     profile_saving: bool = False
@@ -371,6 +386,34 @@ class UserHomeState(AuthState):
 
     def set_profile_email(self, value: str) -> None:
         self.profile_email = value
+
+    def set_profile_current_password(self, value: str) -> None:
+        self.profile_current_password = value
+
+    def set_profile_confirm_open(self, is_open: bool) -> None:
+        self.profile_confirm_open = is_open
+        if not is_open:
+            self.profile_current_password = ""
+
+    async def begin_profile_save(
+        self,
+        form_data: dict[str, Any],
+    ) -> EventSpec | None:
+        """Open password confirmation before saving account details."""
+        username = form_data.get("username", "")
+        email = form_data.get("email", "")
+        if not isinstance(username, str) or not isinstance(email, str):
+            return rx.toast.error("Enter valid account details and try again.")
+
+        principal, redirect_to = await self._require_current_role("user")
+        if principal is None:
+            return rx.redirect(redirect_to or "/login")
+
+        self.profile_username = username
+        self.profile_email = email
+        self.profile_current_password = ""
+        self.profile_confirm_open = True
+        return None
 
     async def load_user_home(self) -> EventSpec | None:
         self.account_loading = True
@@ -407,9 +450,9 @@ class UserHomeState(AuthState):
         """Persist editable profile fields after server-side role/password checks."""
         if self.profile_saving:
             return rx.toast.warning("Your profile is already being saved.")
-        username = form_data.get("username", "")
-        email = form_data.get("email", "")
         current_password = form_data.get("current_password", "")
+        username = self.profile_username
+        email = self.profile_email
         if not all(isinstance(value, str) for value in (username, email, current_password)):
             return rx.toast.error("Enter valid account details and try again.")
 
@@ -442,10 +485,12 @@ class UserHomeState(AuthState):
             return rx.toast.error("Profile changes could not be saved. Please try again.")
         finally:
             self.profile_saving = False
+            self.profile_current_password = ""
 
         self.profile_username = settings.username
         self.profile_email = settings.email or ""
         self.username = settings.username
+        self.profile_confirm_open = False
         return rx.toast.success("Account details updated.")
 
     async def change_password(self, form_data: dict[str, Any]) -> EventSpec | None:

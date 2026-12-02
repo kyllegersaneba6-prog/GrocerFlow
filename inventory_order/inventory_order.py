@@ -10,6 +10,8 @@ from inventory_order.models import (  # noqa: F401
     Base,
     Order,
     OrderItem,
+    OrderReturnReceipt,
+    OrderReturnReceiptItem,
     Product,
     StockReceipt,
     StockReceiptItem,
@@ -22,7 +24,6 @@ from inventory_order.pages.auth import login_page, register_page
 from inventory_order.pages.inventory import inventory_page
 from inventory_order.pages.orders import order_history_page
 from inventory_order.pages.shop import shop_page
-from inventory_order.pages.suppliers import suppliers_page
 from inventory_order.pages.stock_history import stock_history_page
 from inventory_order.pages.protected import (
     admin_home_page,
@@ -34,7 +35,6 @@ from inventory_order.state.inventory import InventoryState
 from inventory_order.state.orders import UserOrdersState
 from inventory_order.state.sales_dashboard import SalesDashboardState
 from inventory_order.state.shop import ShopState
-from inventory_order.state.suppliers import SupplierState
 from inventory_order.state.stock_history import StockHistoryState
 from inventory_order.state.sync import OrderInventorySyncState  # noqa: F401
 
@@ -87,12 +87,6 @@ app.add_page(
     route="/admin/stock-history",
     title="Stock history | GrocerFlow",
     on_load=StockHistoryState.load_history,
-)
-app.add_page(
-    suppliers_page,
-    route="/admin/suppliers",
-    title="Suppliers & receiving | GrocerFlow",
-    on_load=SupplierState.load_page,
 )
 app.add_page(
     admin_orders_page,

@@ -124,12 +124,214 @@ html.dark .form-label {
   --spinner-animation-duration: 2s;
 }
 
-[data-sonner-toast][data-removed="true"] {
+@keyframes gf-page-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes gf-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.65rem) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes gf-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(0.35rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gf-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes gf-dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.4rem) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes gf-dialog-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(0.25rem) scale(0.99);
+  }
+}
+
+.app-page,
+.auth-page {
+  animation: gf-page-enter 240ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
+}
+
+.app-page .rt-Card,
+.auth-card {
+  animation: gf-card-enter 280ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
+  transition: box-shadow 180ms ease, border-color 180ms ease, filter 180ms ease;
+}
+
+.app-page .rt-Card:nth-child(2) { animation-delay: 30ms; }
+.app-page .rt-Card:nth-child(3) { animation-delay: 60ms; }
+.app-page .rt-Card:nth-child(4) { animation-delay: 90ms; }
+.app-page .rt-Card:nth-child(5) { animation-delay: 120ms; }
+
+.app-loading-state,
+.auth-loading-shell,
+.app-empty-state {
+  animation: gf-fade-up 200ms ease-out backwards;
+}
+
+.app-header,
+.app-page [role="alert"],
+.auth-page [role="alert"] {
+  animation: gf-fade-in 180ms ease-out backwards;
+}
+
+.app-page .rt-Badge,
+.app-header .rt-Badge,
+.auth-page .rt-Badge {
+  transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease;
+}
+
+.app-page button,
+.app-header button,
+.auth-page button,
+.app-page [role="button"],
+.app-header [role="button"],
+.auth-page [role="button"] {
+  transition: transform 140ms ease, box-shadow 160ms ease, filter 160ms ease,
+    background-color 160ms ease, color 160ms ease;
+}
+
+.app-page button:active:not(:disabled),
+.app-header button:active:not(:disabled),
+.auth-page button:active:not(:disabled),
+.app-page [role="button"]:active,
+.app-header [role="button"]:active,
+.auth-page [role="button"]:active {
+  transform: scale(0.98);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .app-page .rt-Card:hover,
+  .catalog-card:hover,
+  .order-receipt-card:hover {
+    filter: brightness(1.015);
+    box-shadow: 0 8px 22px rgb(15 23 42 / 8%);
+  }
+
+  .app-page button:not(:disabled):hover,
+  .app-header button:not(:disabled):hover,
+  .auth-page button:not(:disabled):hover,
+  .app-page [role="button"]:hover,
+  .app-header [role="button"]:hover,
+  .auth-page [role="button"]:hover {
+    filter: brightness(1.035);
+    transform: translateY(-1px);
+  }
+
+  .cart-row:hover {
+    background-color: var(--gray-a2);
+  }
+}
+
+.app-nav-button,
+.app-logout-button {
+  transition: transform 140ms ease, box-shadow 160ms ease, background-color 160ms ease,
+    color 160ms ease !important;
+}
+
+.app-header .app-nav-button,
+.app-header .app-nav-button:hover,
+.app-header .app-nav-button:active {
+  transform: none !important;
+}
+
+.app-page input,
+.app-page textarea,
+.app-page select,
+.auth-page input,
+.auth-page textarea,
+.auth-page select {
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.cart-dialog-content,
+.app-dialog-content {
+  transform-origin: center;
+}
+
+.cart-dialog-content[data-state="open"],
+.app-dialog-content[data-state="open"] {
+  animation: gf-dialog-enter 180ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.cart-dialog-content[data-state="closed"],
+.app-dialog-content[data-state="closed"] {
+  animation: gf-dialog-exit 130ms ease-in both;
+}
+
+.app-dialog-overlay[data-state="open"],
+[data-state="open"][data-radix-dialog-overlay],
+[data-state="open"][data-radix-alert-dialog-overlay] {
+  animation: gf-fade-in 160ms ease-out both;
+}
+
+.app-popover-content[data-state="open"] {
+  animation: gf-fade-up 150ms ease-out both;
+}
+
+.catalog-card,
+.cart-row,
+.order-receipt-card,
+.order-status-event {
+  transition: box-shadow 180ms ease, border-color 180ms ease, background-color 160ms ease;
+}
+
+.cart-row,
+.order-status-event {
+  animation: gf-fade-up 180ms ease-out backwards;
+}
+
+[data-sonner-toast] {
   transition: transform 180ms ease, opacity 180ms ease, height 180ms ease !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-sonner-toast][data-removed="true"] {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  [data-sonner-toast] {
     transition: none !important;
   }
 }
@@ -138,6 +340,21 @@ html.dark .form-label {
   min-height: 100vh;
   min-height: 100dvh;
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+.inventory-add-button {
+  position: fixed !important;
+  left: max(1.25rem, calc(env(safe-area-inset-left) + 1rem));
+  bottom: max(1.25rem, calc(env(safe-area-inset-bottom) + 1rem));
+  z-index: 60;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 32%);
+}
+
+@media (min-width: 62em) {
+  .inventory-grid-card {
+    height: 100%;
+    min-height: 18rem;
+  }
 }
 
 @media (max-width: 64rem) {
@@ -312,6 +529,8 @@ html.dark .form-label {
 
   body * {
     visibility: hidden !important;
+    animation: none !important;
+    transition: none !important;
   }
 
   .order-receipt-card.print-target,

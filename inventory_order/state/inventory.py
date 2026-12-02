@@ -15,6 +15,7 @@ from inventory_order.services.catalog import (
     ProductNotFoundError,
     ProductRemoval,
     ProductValidationError,
+    PRODUCT_CATEGORY_OPTIONS,
     StockStatus,
     create_product,
     format_price,
@@ -34,6 +35,7 @@ from inventory_order.services.authentication import (
     require_role,
 )
 from inventory_order.services.stock_history import (
+    STOCK_CHANGE_REASON_OPTIONS,
     StockMovementValidationError,
     record_stock_movement,
 )
@@ -70,15 +72,19 @@ def _filter_inventory_rows(
     rows: list[InventoryRow],
     *,
     query: str,
+    category_filter: str,
     status_filter: str,
     activity_filter: str,
 ) -> list[InventoryRow]:
     normalized_query = query.strip().casefold()
+    normalized_category = category_filter.strip().casefold()
     filtered: list[InventoryRow] = []
     for product in rows:
         if activity_filter == "active" and not product.is_active:
             continue
         if activity_filter == "archived" and product.is_active:
+            continue
+        if normalized_category and product.category.strip().casefold() != normalized_category:
             continue
         if status_filter != "all" and product.stock_status != status_filter:
             continue
@@ -137,6 +143,7 @@ class InventoryState(AuthState):
     products: list[InventoryRow] = []
     local_inventory_revision: int = 0
     search_query: str = ""
+    category_filter: str = ""
     status_filter: str = "all"
     activity_filter: str = "active"
     is_loading: bool = False
@@ -166,11 +173,24 @@ class InventoryState(AuthState):
     stock_error: str = ""
 
     @rx.var
+    def category_options(self) -> list[str]:
+        """Offer standard grocery categories and preserve existing custom ones."""
+        options = list(PRODUCT_CATEGORY_OPTIONS)
+        for product in self.products:
+            category = product.category.strip()
+            if category and category not in options:
+                options.append(category)
+        if self.form_category and self.form_category not in options:
+            options.append(self.form_category)
+        return options
+
+    @rx.var
     def filtered_products(self) -> list[InventoryRow]:
         """Filter the latest local snapshot synchronously for state consumers."""
         return _filter_inventory_rows(
             self.products,
             query=self.search_query,
+            category_filter=self.category_filter,
             status_filter=self.status_filter,
             activity_filter=self.activity_filter,
         )
@@ -197,6 +217,7 @@ class InventoryState(AuthState):
         return _filter_inventory_rows(
             rows,
             query=self.search_query,
+            category_filter=self.category_filter,
             status_filter=self.status_filter,
             activity_filter=self.activity_filter,
         )
@@ -336,6 +357,11 @@ class InventoryState(AuthState):
         authorized, redirect_to = await self._authorize_inventory()
         if not authorized:
             return rx.redirect(redirect_to or "/login")
+        if not self.form_category.strip():
+            self.form_error = "Choose a category for this product."
+            self.notice = self.form_error
+            self.notice_kind = "error"
+            return rx.toast.error(self.form_error)
         self.is_saving = True
         self.form_error = ""
         committed = False
@@ -659,6 +685,17 @@ class InventoryState(AuthState):
             return
         self.search_query = value
 
+    async def set_category_filter(self, value: str) -> None:
+        authorized, _ = await self._authorize_inventory()
+        if not authorized:
+            return
+        if value == "all":
+            self.category_filter = ""
+            return
+        valid_categories = {category.casefold() for category in self.category_options}
+        if value.casefold() in valid_categories:
+            self.category_filter = value
+
     async def set_status_filter(self, value: str) -> None:
         authorized, _ = await self._authorize_inventory()
         if not authorized:
@@ -670,6 +707,15 @@ class InventoryState(AuthState):
         if not authorized:
             return
         self.activity_filter = value
+
+    async def clear_inventory_filters(self) -> None:
+        authorized, _ = await self._authorize_inventory()
+        if not authorized:
+            return
+        self.search_query = ""
+        self.category_filter = ""
+        self.status_filter = "all"
+        self.activity_filter = "active"
 
     async def set_form_sku(self, value: str) -> None:
         authorized, _ = await self._authorize_inventory()
@@ -709,7 +755,7 @@ class InventoryState(AuthState):
 
     async def set_form_stock_reason(self, value: str) -> None:
         authorized, _ = await self._authorize_inventory()
-        if not authorized:
+        if not authorized or value not in STOCK_CHANGE_REASON_OPTIONS:
             return
         self.form_stock_reason = value
 
@@ -739,7 +785,7 @@ class InventoryState(AuthState):
 
     async def set_stock_reason(self, value: str) -> None:
         authorized, _ = await self._authorize_inventory()
-        if not authorized:
+        if not authorized or value not in STOCK_CHANGE_REASON_OPTIONS:
             return
         self.stock_reason = value
 
@@ -749,6 +795,15 @@ class InventoryState(AuthState):
             return
         self.product_form_open = False
         self._reset_product_form()
+
+    async def set_product_form_open(self, is_open: bool) -> None:
+        """Keep the controlled product dialog and its form state in sync."""
+        authorized, _ = await self._authorize_inventory()
+        if not authorized:
+            return
+        self.product_form_open = is_open
+        if not is_open:
+            self._reset_product_form()
 
     async def close_stock_editor(self) -> None:
         authorized, _ = await self._authorize_inventory()

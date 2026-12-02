@@ -57,11 +57,14 @@ IT_ELECTIVE4/
 ├── tests/                        # Pytest unit and integration tests
 ├── .env.example                  # Safe environment template; no credentials
 ├── .gitignore
-├── AGENTS.md
-├── CODEX_BUILD_PROMPTS.md
-├── README.md
-├── RUBRIC_CHECKLIST.md
-├── Structure.md                  # This file
+├── docs/
+│   ├── AGENTS.md
+│   ├── CLASSROOM_ASSESSMENT_GUIDE.md
+│   ├── CODEX_BUILD_PROMPTS.md
+│   ├── README.md
+│   ├── RUBRIC_CHECKLIST.md
+│   ├── Structure.md              # This file
+│   └── Python-Reflex-Project-Rubric.pdf
 ├── alembic.ini
 ├── pyproject.toml                # Dependencies and project metadata
 └── rxconfig.py                   # Reflex app/database/plugin configuration

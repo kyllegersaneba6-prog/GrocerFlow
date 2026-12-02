@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from inventory_order.models import StockMovement
@@ -10,6 +10,15 @@ from inventory_order.models.product import Product
 
 MAX_REASON_LENGTH = 500
 MOVEMENT_TYPES = {"initial", "adjustment", "sale"}
+STOCK_CHANGE_REASON_OPTIONS = (
+    "Initial stock",
+    "Delivery received",
+    "Physical count correction",
+    "Stock correction",
+    "Damaged or expired goods",
+    "Customer return",
+    "Other",
+)
 
 
 class StockMovementValidationError(ValueError):
@@ -83,15 +92,62 @@ async def record_stock_movement(
     return movement
 
 
-async def list_recent_stock_movements(
+def _movement_search_filter(search_query: str):
+    """Build a literal, case-insensitive search across audit snapshots."""
+    query = search_query.strip().casefold()
+    if not query:
+        return None
+    escaped_query = (
+        query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    )
+    pattern = f"%{escaped_query}%"
+    searchable_columns = (
+        StockMovement.product_name_snapshot,
+        StockMovement.sku_snapshot,
+        StockMovement.movement_type,
+        StockMovement.reason,
+        StockMovement.actor_username_snapshot,
+        StockMovement.order_number_snapshot,
+    )
+    return or_(
+        *(
+            func.lower(column).like(pattern, escape="\\")
+            for column in searchable_columns
+        )
+    )
+
+
+async def count_stock_movements(
     session: AsyncSession,
     *,
-    limit: int = 200,
+    search_query: str = "",
+) -> int:
+    """Count all matching audit rows without loading their full contents."""
+    statement = select(func.count(StockMovement.id))
+    search_filter = _movement_search_filter(search_query)
+    if search_filter is not None:
+        statement = statement.where(search_filter)
+    return int(await session.scalar(statement) or 0)
+
+
+async def list_stock_movement_page(
+    session: AsyncSession,
+    *,
+    page: int = 1,
+    page_size: int = 25,
+    search_query: str = "",
 ) -> list[StockMovement]:
-    """Return the latest stock changes, preserving their original snapshots."""
+    """Fetch one newest-first page, keeping the audit table bounded in memory."""
+    safe_page = max(1, page)
+    safe_page_size = min(max(1, page_size), 100)
+    statement = select(StockMovement).order_by(
+        StockMovement.created_at.desc(),
+        StockMovement.id.desc(),
+    )
+    search_filter = _movement_search_filter(search_query)
+    if search_filter is not None:
+        statement = statement.where(search_filter)
     result = await session.scalars(
-        select(StockMovement)
-        .order_by(StockMovement.created_at.desc(), StockMovement.id.desc())
-        .limit(limit)
+        statement.offset((safe_page - 1) * safe_page_size).limit(safe_page_size)
     )
     return list(result.all())

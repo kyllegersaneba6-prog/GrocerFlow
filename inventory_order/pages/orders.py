@@ -11,6 +11,7 @@ from inventory_order.components.layout import (
     user_nav_button,
 )
 from inventory_order.components.order_timeline import order_status_timeline
+from inventory_order.pages.shop import user_cart_dialog
 from inventory_order.state.auth import AuthState
 from inventory_order.state.orders import OrderHistoryView, UserOrdersState
 
@@ -212,6 +213,7 @@ def _order_card(order: OrderHistoryView) -> rx.Component:
                                 spacing="3",
                             ),
                             max_width="30rem",
+                            class_name="app-dialog-content",
                         ),
                     ),
                     rx.fragment(),
@@ -328,7 +330,12 @@ def _orders_subnav() -> rx.Component:
 def order_history_page() -> rx.Component:
     private_page = rx.vstack(
         app_toast_provider(),
-        app_header(role="user", active="orders", logout_handler=UserOrdersState.logout),
+        app_header(
+            role="user",
+            active="orders",
+            logout_handler=UserOrdersState.logout,
+            trailing_action=user_cart_dialog(),
+        ),
         rx.vstack(
             rx.vstack(
                 rx.heading("My orders", size="7", class_name="user-page-title"),
@@ -355,6 +362,7 @@ def order_history_page() -> rx.Component:
                     ),
                     min_height="26rem",
                     width="100%",
+                    class_name="app-loading-state",
                 ),
                 rx.vstack(
                     rx.cond(
@@ -393,6 +401,7 @@ def order_history_page() -> rx.Component:
                             ),
                             min_height="18rem",
                             width="100%",
+                            class_name="app-empty-state",
                         ),
                         rx.vstack(
                             rx.foreach(UserOrdersState.filtered_orders, _order_card),
@@ -407,7 +416,7 @@ def order_history_page() -> rx.Component:
                 ),
             ),
             width="100%",
-            max_width="58rem",
+            max_width="48rem",
             margin_x="auto",
             align="stretch",
             padding={"initial": "1rem", "md": "2rem"},
@@ -421,7 +430,12 @@ def order_history_page() -> rx.Component:
     )
     loading_page = rx.vstack(
         app_toast_provider(),
-        app_header(role="user", active="orders", logout_handler=UserOrdersState.logout),
+        app_header(
+            role="user",
+            active="orders",
+            logout_handler=UserOrdersState.logout,
+            trailing_action=user_cart_dialog(),
+        ),
         rx.vstack(
             rx.vstack(
                 rx.heading("My orders", size="7", class_name="user-page-title"),
@@ -440,9 +454,10 @@ def order_history_page() -> rx.Component:
                 ),
                 min_height="50vh",
                 width="100%",
+                class_name="app-loading-state",
             ),
             width="100%",
-            max_width="58rem",
+            max_width="48rem",
             margin_x="auto",
             align="stretch",
             padding={"initial": "1rem", "md": "2rem"},

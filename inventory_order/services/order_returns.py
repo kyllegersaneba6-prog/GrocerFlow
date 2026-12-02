@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -9,7 +10,11 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from inventory_order.models import Order, OrderReturnRequest, User
+from inventory_order.models import (
+    Order,
+    OrderReturnRequest,
+    User,
+)
 from inventory_order.models.base import utc_now_naive
 
 
@@ -70,6 +75,14 @@ class InvalidReturnRequestError(ReturnRequestError):
     """A reason, Admin decision, or review note is invalid."""
 
 
+class ReturnReceiptNotAllowedError(ReturnRequestError):
+    """A request is not approved or has already been fully received."""
+
+
+class InvalidReturnReceiptError(ReturnRequestError):
+    """Received items or quantities do not match the saved order."""
+
+
 async def list_user_return_requests(
     session: AsyncSession,
     *,
@@ -100,14 +113,21 @@ async def list_user_return_requests(
 
 async def list_admin_return_requests(
     session: AsyncSession,
+    *,
+    order_ids: Sequence[int] | None = None,
 ) -> list[AdminReturnRequestEntry]:
     """List return/refund request details for a caller already authorized as Admin."""
-    result = await session.execute(
+    statement = (
         select(OrderReturnRequest, Order.order_number, User)
         .join(Order, Order.id == OrderReturnRequest.order_id)
         .join(User, User.id == Order.user_id)
         .order_by(OrderReturnRequest.requested_at.desc(), OrderReturnRequest.id.desc())
     )
+    if order_ids is not None:
+        if not order_ids:
+            return []
+        statement = statement.where(OrderReturnRequest.order_id.in_(order_ids))
+    result = await session.execute(statement)
     return [
         AdminReturnRequestEntry(
             request_id=request.id,

@@ -113,7 +113,7 @@ reflex run
 ```
 
 The app is available at <http://localhost:3000/login>. `/admin`, `/admin/inventory`,
-`/admin/stock-history`, `/admin/suppliers`, `/admin/orders`, `/user`, `/user/orders`,
+`/admin/stock-history`, `/admin/orders`, `/user`, `/user/orders`,
 and `/user/account` are guarded by server-side page-load
 checks. The Admin inventory page supports product search and stock/activity filters,
 create/edit, stock changes, and confirmed remove/archive actions. The User shop page
@@ -148,13 +148,10 @@ Existing orders receive a migration-time snapshot of their current status. Earli
 status changes and their actors cannot be reconstructed when the previous database
 did not record them.
 
-The Admin **Suppliers & receiving** page stores supplier contacts and records a
-delivery with one or more product quantities, an optional supplier reference, and
-notes. Saving a delivery atomically creates its receipt, increases product stock,
-stores before/after quantity snapshots, and adds an entry to stock movement history.
-Supplier and receipt records are retained; inactive suppliers cannot be selected for
-new deliveries. The stock history table is additive and starts recording changes
-after its migration; earlier stock values are not backfilled as invented receipts.
+Supplier and receipt tables remain in the database to preserve existing records,
+but supplier management and receiving are not exposed in the current app. The stock
+history table is additive and starts recording changes after its migration; earlier
+stock values are not backfilled as invented receipts.
 
 Admin order and inventory views subscribe to a Reflex `rx.SharedState` feed that
 contains only an integer revision. After checkout or User cancellation commits, the

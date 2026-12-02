@@ -18,6 +18,33 @@ from inventory_order.settings import (
 )
 
 MAX_STORED_INTEGER = (1 << 63) - 1
+PRODUCT_CATEGORY_OPTIONS = (
+    "Pantry staples",
+    "Rice & grains",
+    "Canned goods",
+    "Pasta & noodles",
+    "Cooking oils",
+    "Sauces & condiments",
+    "Spices & seasonings",
+    "Baking supplies",
+    "Breakfast & cereals",
+    "Bread & bakery",
+    "Beverages",
+    "Snacks",
+    "Confectionery",
+    "Dairy",
+    "Eggs",
+    "Frozen foods",
+    "Produce",
+    "Meat & seafood",
+    "Household",
+    "Household & cleaning",
+    "Personal care",
+    "Baby care",
+    "Pet supplies",
+    "Health & wellness",
+    "Other",
+)
 
 
 class ProductValidationError(ValueError):

@@ -4,118 +4,112 @@ from __future__ import annotations
 
 import reflex as rx
 
+from inventory_order.components.layout import app_toast_provider
 from inventory_order.state.auth import AuthState
 
 
 def login_page() -> rx.Component:
-    return rx.center(
-        rx.card(
-            rx.form(
-                rx.vstack(
-                    rx.center(
-                        rx.text("GF", weight="bold", color="white", size="4"),
-                        width="3rem",
-                        height="3rem",
-                        border_radius="1rem",
-                        background_color="var(--accent-9)",
-                    ),
+    return rx.fragment(
+        app_toast_provider(),
+        rx.center(
+            rx.card(
+                rx.form(
                     rx.vstack(
-                        rx.heading("Welcome back", size="6"),
-                        rx.text(
-                            "Sign in to continue to your inventory and orders.",
-                            color="gray",
-                            text_align="center",
+                        rx.center(
+                            rx.text("GF", weight="bold", color="white", size="4"),
+                            width="3rem",
+                            height="3rem",
+                            border_radius="1rem",
+                            background_color="var(--accent-9)",
                         ),
-                        align="center",
-                        spacing="2",
-                        width="100%",
-                    ),
-                    rx.vstack(
-                        rx.el.label(
-                            "Username or email",
-                            html_for="login-identifier",
-                            class_name="form-label",
-                        ),
-                        rx.input(
-                            id="login-identifier",
-                            name="identifier",
-                            placeholder="Enter your username or email",
-                            required=True,
-                            aria_label="Username or email",
-                            size="3",
-                            width="100%",
-                        ),
-                        align="start",
-                        spacing="1",
-                        width="100%",
-                    ),
-                    rx.vstack(
-                        rx.el.label(
-                            "Password",
-                            html_for="login-password",
-                            class_name="form-label",
-                        ),
-                        rx.input(
-                            id="login-password",
-                            name="password",
-                            placeholder="Enter your password",
-                            type="password",
-                            required=True,
-                            aria_label="Password",
-                            size="3",
-                            width="100%",
-                        ),
-                        align="start",
-                        spacing="1",
-                        width="100%",
-                    ),
-                    rx.cond(
-                        AuthState.auth_message != "",
-                        rx.text(
-                            AuthState.auth_message,
-                            role="alert",
-                            color=rx.cond(
-                                AuthState.auth_message_kind == "success", "green", "red"
+                        rx.vstack(
+                            rx.heading("Welcome back", size="6"),
+                            rx.text(
+                                "Sign in to continue to your inventory and orders.",
+                                color="gray",
+                                text_align="center",
                             ),
+                            align="center",
+                            spacing="2",
+                            width="100%",
                         ),
-                        rx.fragment(),
-                    ),
-                    rx.button(
-                        rx.cond(AuthState.login_pending, "Signing in…", "Sign in"),
-                        type="submit",
-                        disabled=AuthState.login_pending,
+                        rx.vstack(
+                            rx.el.label(
+                                "Username or email",
+                                html_for="login-identifier",
+                                class_name="form-label",
+                            ),
+                            rx.input(
+                                id="login-identifier",
+                                name="identifier",
+                                placeholder="Enter your username or email",
+                                required=True,
+                                aria_label="Username or email",
+                                size="3",
+                                width="100%",
+                            ),
+                            align="start",
+                            spacing="1",
+                            width="100%",
+                        ),
+                        rx.vstack(
+                            rx.el.label(
+                                "Password",
+                                html_for="login-password",
+                                class_name="form-label",
+                            ),
+                            rx.input(
+                                id="login-password",
+                                name="password",
+                                placeholder="Enter your password",
+                                type="password",
+                                required=True,
+                                aria_label="Password",
+                                size="3",
+                                width="100%",
+                            ),
+                            align="start",
+                            spacing="1",
+                            width="100%",
+                        ),
+                        rx.button(
+                            rx.cond(AuthState.login_pending, "Signing in…", "Sign in"),
+                            type="submit",
+                            disabled=AuthState.login_pending,
+                            width="100%",
+                        ),
+                        spacing="4",
                         width="100%",
+                        align="stretch",
                     ),
-                    spacing="4",
+                    on_submit=AuthState.login,
+                    reset_on_submit=False,
                     width="100%",
-                    align="stretch",
                 ),
-                on_submit=AuthState.login,
-                reset_on_submit=False,
+                rx.text(
+                    "New to this shop? ",
+                    rx.link("Create an account", href="/register"),
+                    color="gray",
+                    size="2",
+                ),
+                max_width="28rem",
                 width="100%",
+                padding="2rem",
+                box_shadow="0 12px 36px rgb(15 23 42 / 8%)",
+                class_name="auth-card",
             ),
-            rx.text(
-                "New to this shop? ",
-                rx.link("Create an account", href="/register"),
-                color="gray",
-                size="2",
-            ),
-            max_width="28rem",
+            min_height="100vh",
             width="100%",
-            padding="2rem",
-            box_shadow="0 12px 36px rgb(15 23 42 / 8%)",
-            class_name="auth-card",
+            padding="1.25rem",
+            class_name="auth-page",
         ),
-        min_height="100vh",
-        width="100%",
-        padding="1.25rem",
-        class_name="auth-page",
     )
 
 
 def register_page() -> rx.Component:
     """Public signup form; role and permissions are intentionally absent."""
     return rx.center(
+        app_toast_provider(),
         rx.card(
             rx.form(
                 rx.vstack(

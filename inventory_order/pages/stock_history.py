@@ -5,62 +5,78 @@ from __future__ import annotations
 import reflex as rx
 
 from inventory_order.components.layout import app_header, app_toast_provider, loading_shell
-from inventory_order.state.stock_history import StockMovementRow, StockHistoryState
+from inventory_order.state.stock_history import (
+    HISTORY_PAGE_SIZE,
+    StockHistoryState,
+    StockMovementRow,
+)
 
 
-def _movement_card(movement: StockMovementRow) -> rx.Component:
-    return rx.card(
-        rx.vstack(
+def _movement_row(movement: StockMovementRow) -> rx.Component:
+    return rx.table.row(
+        rx.table.cell(rx.text(movement.created_at, size="2", color="gray")),
+        rx.table.row_header_cell(
+            rx.vstack(
+                rx.text(movement.product_name, weight="bold"),
+                rx.text("SKU: ", movement.sku, size="1", color="gray"),
+                spacing="1",
+                align="start",
+            ),
+        ),
+        rx.table.cell(
             rx.hstack(
-                rx.vstack(
-                    rx.heading(movement.product_name, size="4"),
-                    rx.text("SKU: ", movement.sku, size="2", color="gray"),
-                    align="start",
-                    spacing="1",
+                rx.badge(
+                    movement.movement_label,
+                    color_scheme=rx.cond(
+                        movement.movement_type == "sale",
+                        "orange",
+                        "indigo",
+                    ),
+                    variant="soft",
                 ),
-                rx.spacer(),
-                rx.badge(movement.movement_label, color_scheme="indigo", variant="soft"),
-                rx.heading(movement.quantity_delta, size="5"),
-                width="100%",
+                rx.text(
+                    movement.quantity_delta,
+                    weight="bold",
+                    color=rx.cond(
+                        movement.stock_after > movement.stock_before,
+                        "green",
+                        "red",
+                    ),
+                ),
                 align="center",
+                spacing="2",
                 wrap="wrap",
             ),
-            rx.grid(
-                rx.vstack(
-                    rx.text("Stock before", size="1", color="gray"),
-                    rx.text(movement.stock_before, weight="bold"),
-                    align="start",
-                    spacing="1",
-                ),
-                rx.vstack(
-                    rx.text("Stock after", size="1", color="gray"),
-                    rx.text(movement.stock_after, weight="bold"),
-                    align="start",
-                    spacing="1",
-                ),
-                rx.vstack(
-                    rx.text("Changed by", size="1", color="gray"),
-                    rx.text(movement.actor_username),
-                    align="start",
-                    spacing="1",
-                ),
-                rx.vstack(
-                    rx.text("Order", size="1", color="gray"),
-                    rx.text(movement.order_number),
-                    align="start",
-                    spacing="1",
-                ),
-                columns={"initial": "2", "md": "4"},
-                spacing="3",
-                width="100%",
-            ),
-            rx.text("Reason: ", movement.reason, width="100%"),
-            rx.text(movement.created_at, size="1", color="gray"),
-            width="100%",
-            align="start",
-            spacing="3",
         ),
-        width="100%",
+        rx.table.cell(
+            rx.text(
+                movement.stock_before,
+                " → ",
+                movement.stock_after,
+                weight="bold",
+                white_space="nowrap",
+            ),
+        ),
+        rx.table.cell(rx.text(movement.actor_username)),
+        rx.table.cell(
+            rx.vstack(
+                rx.text(movement.reason, size="2"),
+                rx.cond(
+                    movement.order_number != "—",
+                    rx.text(
+                        "Order: ",
+                        movement.order_number,
+                        size="1",
+                        color="gray",
+                        overflow_wrap="anywhere",
+                    ),
+                    rx.fragment(),
+                ),
+                align="start",
+                spacing="1",
+                max_width="24rem",
+            ),
+        ),
     )
 
 
@@ -73,26 +89,37 @@ def stock_history_page() -> rx.Component:
             logout_handler=StockHistoryState.logout,
         ),
         rx.vstack(
-            rx.hstack(
+            rx.vstack(
                 rx.vstack(
-                    rx.heading("Stock history", size="7"),
+                    rx.heading(
+                        "Stock history",
+                        size="7",
+                        width="100%",
+                        text_align="center",
+                    ),
                     rx.text(
                         "Review stock additions, corrections, and quantities sold.",
                         color="gray",
+                        width="100%",
+                        text_align="center",
                     ),
-                    align="start",
+                    align="center",
                     spacing="1",
-                ),
-                rx.spacer(),
-                rx.button(
-                    rx.cond(StockHistoryState.is_loading_history, "Refreshing…", "Refresh"),
-                    on_click=StockHistoryState.refresh_history,
-                    variant="soft",
-                    disabled=StockHistoryState.is_loading_history,
+                    width="100%",
                 ),
                 width="100%",
-                wrap="wrap",
-                align="center",
+                spacing="3",
+            ),
+            rx.center(
+                rx.input(
+                    aria_label="Search stock history",
+                    placeholder="Search product, SKU, reason, admin, or order",
+                    value=StockHistoryState.search_query,
+                    on_change=StockHistoryState.set_search_query,
+                    width="100%",
+                    max_width="32rem",
+                ),
+                width="100%",
             ),
             rx.cond(
                 StockHistoryState.is_loading_history,
@@ -105,32 +132,157 @@ def stock_history_page() -> rx.Component:
                     ),
                     min_height="18rem",
                     width="100%",
+                    class_name="app-loading-state",
                 ),
                 rx.cond(
-                    StockHistoryState.live_movements.length() == 0,
+                    (StockHistoryState.history_projection.error_message != "")
+                    | (StockHistoryState.history_projection.total_count == 0),
                     rx.center(
                         rx.vstack(
-                            rx.heading("No stock changes recorded yet", size="4"),
+                            rx.heading(
+                                rx.cond(
+                                    StockHistoryState.history_projection.error_message != "",
+                                    "Stock history is unavailable",
+                                    rx.cond(
+                                        StockHistoryState.search_query == "",
+                                        "No stock changes recorded yet",
+                                        "No matching stock changes",
+                                    ),
+                                ),
+                                size="4",
+                            ),
                             rx.text(
-                                "New stock adjustments and completed orders will appear here.",
+                                rx.cond(
+                                    StockHistoryState.history_projection.error_message != "",
+                                    StockHistoryState.history_projection.error_message,
+                                    rx.cond(
+                                        StockHistoryState.search_query == "",
+                                        "New stock adjustments and completed orders will appear here.",
+                                        "Try a different product, SKU, reason, admin, or order number.",
+                                    ),
+                                ),
                                 color="gray",
                                 text_align="center",
+                            ),
+                            rx.cond(
+                                StockHistoryState.history_projection.error_message != "",
+                                rx.button(
+                                    "Retry",
+                                    on_click=StockHistoryState.load_history,
+                                    variant="soft",
+                                ),
+                                rx.cond(
+                                    StockHistoryState.search_query != "",
+                                    rx.button(
+                                        "Clear search",
+                                        on_click=StockHistoryState.set_search_query(""),
+                                        variant="soft",
+                                    ),
+                                    rx.fragment(),
+                                ),
                             ),
                             align="center",
                             spacing="3",
                         ),
                         min_height="18rem",
                         width="100%",
+                        class_name="app-empty-state",
                     ),
                     rx.vstack(
-                        rx.foreach(StockHistoryState.live_movements, _movement_card),
-                        width="100%",
+                        rx.box(
+                            rx.table.root(
+                                rx.table.header(
+                                    rx.table.row(
+                                        rx.table.column_header_cell("Date and time"),
+                                        rx.table.column_header_cell("Product"),
+                                        rx.table.column_header_cell("Change"),
+                                        rx.table.column_header_cell("Stock before → after"),
+                                        rx.table.column_header_cell("Changed by"),
+                                        rx.table.column_header_cell("Reason and order"),
+                                    ),
+                                ),
+                                rx.table.body(
+                                    rx.foreach(
+                                        StockHistoryState.history_projection.movements,
+                                        _movement_row,
+                                    ),
+                                ),
+                                width="100%",
+                                min_width="72rem",
+                                variant="surface",
+                                size="2",
+                            ),
+                            width="100%",
+                            overflow_x="auto",
+                            border="1px solid var(--gray-6)",
+                            border_radius="var(--radius-3)",
+                        ),
+                        rx.hstack(
+                            rx.text(
+                                "Showing ",
+                                rx.cond(
+                                    StockHistoryState.history_projection.total_count == 0,
+                                    0,
+                                    (StockHistoryState.history_page - 1)
+                                    * HISTORY_PAGE_SIZE
+                                    + 1,
+                                ),
+                                "–",
+                                rx.cond(
+                                    StockHistoryState.history_page
+                                    * HISTORY_PAGE_SIZE
+                                    > StockHistoryState.history_projection.total_count,
+                                    StockHistoryState.history_projection.total_count,
+                                    StockHistoryState.history_page * HISTORY_PAGE_SIZE,
+                                ),
+                                " of ",
+                                StockHistoryState.history_projection.total_count,
+                                " movements",
+                                size="2",
+                                color="gray",
+                            ),
+                            rx.spacer(),
+                            rx.cond(
+                                StockHistoryState.history_projection.page_count > 1,
+                                rx.hstack(
+                                    rx.button(
+                                        "Previous",
+                                        on_click=StockHistoryState.previous_history_page,
+                                        variant="soft",
+                                        disabled=StockHistoryState.history_page <= 1,
+                                    ),
+                                    rx.text(
+                                        "Page ",
+                                        StockHistoryState.history_page,
+                                        " of ",
+                                        StockHistoryState.history_projection.page_count,
+                                        size="2",
+                                        color="gray",
+                                    ),
+                                    rx.button(
+                                        "Next",
+                                        on_click=StockHistoryState.next_history_page,
+                                        variant="soft",
+                                        disabled=StockHistoryState.history_page
+                                        >= StockHistoryState.history_projection.page_count,
+                                    ),
+                                    align="center",
+                                    spacing="3",
+                                ),
+                                rx.fragment(),
+                            ),
+                            width="100%",
+                            align="center",
+                            wrap="wrap",
+                            spacing="3",
+                        ),
                         spacing="3",
+                        width="100%",
                     ),
                 ),
             ),
             width="100%",
-            max_width="76rem",
+            max_width="96rem",
             margin_x="auto",
             padding={"initial": "1rem", "md": "2rem"},
             spacing="5",

@@ -18,7 +18,7 @@ def _threshold(name: str, default: int) -> int:
     return value
 
 
-# Project defaults from AGENTS.md: low stock at 1–5 units, overstock at 100+.
+# Project defaults from docs/AGENTS.md: low stock at 1–5 units, overstock at 100+.
 # Both can be overridden in local .env; thresholds are also saved per product.
 DEFAULT_LOW_STOCK_THRESHOLD = _threshold("DEFAULT_LOW_STOCK_THRESHOLD", 5)
 DEFAULT_OVER_STOCK_THRESHOLD = _threshold("DEFAULT_OVER_STOCK_THRESHOLD", 100)

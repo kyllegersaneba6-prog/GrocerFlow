@@ -25,19 +25,23 @@ def _product_option(option: ProductChoice) -> rx.Component:
 
 def _supplier_card(supplier: SupplierRow) -> rx.Component:
     return rx.card(
-        rx.hstack(
-            rx.vstack(
-                rx.hstack(
-                    rx.heading(supplier.name, size="3"),
-                    rx.cond(
-                        supplier.is_active,
-                        rx.badge("Active", color_scheme="green", variant="soft"),
-                        rx.badge("Inactive", color_scheme="gray", variant="soft"),
-                    ),
-                    align="center",
-                    wrap="wrap",
-                    spacing="2",
+        rx.vstack(
+            rx.heading(
+                supplier.name,
+                size="3",
+                width="100%",
+                text_align="center",
+            ),
+            rx.hstack(
+                rx.cond(
+                    supplier.is_active,
+                    rx.badge("Active", color_scheme="green", variant="soft"),
+                    rx.badge("Inactive", color_scheme="gray", variant="soft"),
                 ),
+                justify="center",
+                width="100%",
+            ),
+            rx.vstack(
                 rx.cond(
                     supplier.contact_name != "",
                     rx.text("Contact: ", supplier.contact_name, size="2"),
@@ -60,17 +64,19 @@ def _supplier_card(supplier: SupplierRow) -> rx.Component:
                 ),
                 align="start",
                 spacing="1",
+                width="100%",
             ),
-            rx.spacer(),
-            rx.button(
-                rx.cond(supplier.is_active, "Deactivate", "Reactivate"),
-                on_click=SupplierState.toggle_supplier(supplier.id, ~supplier.is_active),
-                variant="soft",
+            rx.hstack(
+                rx.spacer(),
+                rx.button(
+                    rx.cond(supplier.is_active, "Deactivate", "Reactivate"),
+                    on_click=SupplierState.toggle_supplier(supplier.id, ~supplier.is_active),
+                    variant="soft",
+                ),
+                width="100%",
             ),
             width="100%",
-            align="center",
-            wrap="wrap",
-            spacing="3",
+            spacing="2",
         ),
         width="100%",
     )
@@ -102,18 +108,29 @@ def _draft_item_row(item: ReceivingDraftRow) -> rx.Component:
 def _receipt_card(receipt: ReceiptRow) -> rx.Component:
     return rx.card(
         rx.vstack(
-            rx.hstack(
-                rx.vstack(
-                    rx.heading(receipt.supplier_name, size="4"),
-                    rx.text("Receipt ", receipt.receipt_number, size="2", color="gray"),
-                    align="start",
-                    spacing="1",
+            rx.vstack(
+                rx.heading(
+                    receipt.supplier_name,
+                    size="4",
+                    width="100%",
+                    text_align="center",
                 ),
+                rx.text(
+                    "Receipt ",
+                    receipt.receipt_number,
+                    size="2",
+                    color="gray",
+                    width="100%",
+                    text_align="center",
+                ),
+                width="100%",
+                align="center",
+                spacing="1",
+            ),
+            rx.hstack(
                 rx.spacer(),
                 rx.badge(receipt.reference_number, color_scheme="gray", variant="soft"),
                 width="100%",
-                align="center",
-                wrap="wrap",
             ),
             rx.text(receipt.items_summary, white_space="pre-wrap", width="100%"),
             rx.cond(
@@ -139,7 +156,12 @@ def _receipt_card(receipt: ReceiptRow) -> rx.Component:
 def _supplier_form() -> rx.Component:
     return rx.card(
         rx.vstack(
-            rx.heading("Add supplier", size="5"),
+            rx.heading(
+                "Add supplier",
+                size="5",
+                width="100%",
+                text_align="center",
+            ),
             rx.vstack(
                 rx.el.label("Supplier name", html_for="supplier-name", class_name="form-label"),
                 rx.input(
@@ -202,7 +224,7 @@ def _supplier_form() -> rx.Component:
                     align="start",
                     spacing="1",
                 ),
-                columns={"initial": "1", "sm": "2"},
+                columns={"initial": "1"},
                 spacing="3",
                 width="100%",
             ),
@@ -244,11 +266,18 @@ def _supplier_form() -> rx.Component:
 def _receiving_form() -> rx.Component:
     return rx.card(
         rx.vstack(
-            rx.heading("Receive supplier delivery", size="5"),
+            rx.heading(
+                "Receive supplier delivery",
+                size="5",
+                width="100%",
+                text_align="center",
+            ),
             rx.text(
                 "Add one or more products. Stock, receipt lines, and stock history are saved together.",
                 color="gray",
                 size="2",
+                width="100%",
+                text_align="center",
             ),
             rx.vstack(
                 rx.el.label("Supplier", html_for="receipt-supplier", class_name="form-label"),
@@ -301,7 +330,7 @@ def _receiving_form() -> rx.Component:
                     align="start",
                     spacing="1",
                 ),
-                columns={"initial": "1", "sm": "2"},
+                columns={"initial": "1"},
                 spacing="3",
                 width="100%",
             ),
@@ -323,7 +352,12 @@ def _receiving_form() -> rx.Component:
             ),
             rx.cond(
                 SupplierState.draft_lines.length() == 0,
-                rx.text("No products added to this delivery yet.", color="gray", size="2"),
+                    rx.text(
+                        "No products added to this delivery yet.",
+                        color="gray",
+                        size="2",
+                        class_name="app-empty-state",
+                    ),
                 rx.vstack(
                     rx.foreach(SupplierState.draft_lines, _draft_item_row),
                     width="100%",
@@ -366,7 +400,7 @@ def _receiving_form() -> rx.Component:
                     align="start",
                     spacing="1",
                 ),
-                columns={"initial": "1", "sm": "2"},
+                columns={"initial": "1"},
                 spacing="3",
                 width="100%",
             ),
@@ -402,35 +436,54 @@ def suppliers_page() -> rx.Component:
             logout_handler=SupplierState.logout,
         ),
         rx.vstack(
-            rx.hstack(
+            rx.vstack(
                 rx.vstack(
-                    rx.heading("Suppliers & receiving", size="7"),
+                    rx.heading(
+                        "Suppliers & receiving",
+                        size="7",
+                        width="100%",
+                        text_align="center",
+                    ),
                     rx.text(
                         "Maintain supplier contacts and record incoming stock deliveries.",
                         color="gray",
+                        width="100%",
+                        text_align="center",
                     ),
-                    align="start",
+                    align="center",
                     spacing="1",
+                    width="100%",
                 ),
-                rx.spacer(),
-                rx.button(
-                    rx.cond(SupplierState.is_loading, "Refreshing…", "Refresh"),
-                    on_click=SupplierState.refresh_page,
-                    variant="soft",
-                    disabled=SupplierState.is_loading | SupplierState.is_saving,
+                rx.hstack(
+                    rx.spacer(),
+                    rx.button(
+                        rx.cond(SupplierState.is_loading, "Refreshing…", "Refresh"),
+                        on_click=SupplierState.refresh_page,
+                        variant="soft",
+                        disabled=SupplierState.is_loading | SupplierState.is_saving,
+                    ),
+                    width="100%",
                 ),
                 width="100%",
-                wrap="wrap",
-                align="center",
+                spacing="3",
             ),
             rx.grid(
                 rx.vstack(
                     _supplier_form(),
                     rx.vstack(
-                        rx.heading("Supplier directory", size="5"),
+                        rx.heading(
+                            "Supplier directory",
+                            size="5",
+                            width="100%",
+                            text_align="center",
+                        ),
                         rx.cond(
                             SupplierState.suppliers.length() == 0,
-                            rx.card(rx.text("No suppliers saved yet.", color="gray"), width="100%"),
+                            rx.card(
+                                rx.text("No suppliers saved yet.", color="gray"),
+                                width="100%",
+                                class_name="app-empty-state",
+                            ),
                             rx.vstack(
                                 rx.foreach(SupplierState.suppliers, _supplier_card),
                                 width="100%",
@@ -446,18 +499,24 @@ def suppliers_page() -> rx.Component:
                     spacing="4",
                 ),
                 _receiving_form(),
-                columns={"initial": "1", "xl": "2"},
+                columns={"initial": "1"},
                 spacing="4",
                 width="100%",
             ),
             rx.vstack(
-                rx.heading("Recent receiving records", size="5"),
+                rx.heading(
+                    "Recent receiving records",
+                    size="5",
+                    width="100%",
+                    text_align="center",
+                ),
                 rx.cond(
                     SupplierState.receipts.length() == 0,
                     rx.center(
                         rx.text("No supplier deliveries recorded yet.", color="gray"),
                         min_height="10rem",
                         width="100%",
+                        class_name="app-empty-state",
                     ),
                     rx.vstack(
                         rx.foreach(SupplierState.receipts, _receipt_card),
@@ -470,7 +529,7 @@ def suppliers_page() -> rx.Component:
                 spacing="3",
             ),
             width="100%",
-            max_width="84rem",
+            max_width="48rem",
             margin_x="auto",
             padding={"initial": "1rem", "md": "2rem"},
             spacing="5",

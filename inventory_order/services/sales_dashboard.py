@@ -25,14 +25,20 @@ class TopProduct:
 
 @dataclass(frozen=True, slots=True)
 class SalesDashboardData:
-    """Daily and week-to-date order totals plus ranked products."""
+    """Daily, weekly, monthly and yearly order totals plus ranked products."""
 
     today_label: str
     week_label: str
+    month_label: str
+    year_label: str
     today_order_count: int
     today_order_value_centavos: int
     week_order_count: int
     week_order_value_centavos: int
+    month_order_count: int
+    month_order_value_centavos: int
+    year_order_count: int
+    year_order_value_centavos: int
     top_products: list[TopProduct]
 
 
@@ -41,7 +47,7 @@ async def get_sales_dashboard_data(
     *,
     now: datetime | None = None,
 ) -> SalesDashboardData:
-    """Summarize orders by Philippine calendar day/week and rank this week's items.
+    """Summarize Philippine calendar day/week/month/year and rank this week's items.
 
     Order timestamps are persisted as naive UTC by the current application. The
     report converts Philippine midnight boundaries to UTC and counts order value,
@@ -55,8 +61,12 @@ async def get_sales_dashboard_data(
     local_now = moment_utc.astimezone(PHILIPPINE_TIME)
     local_midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
     local_week_start = local_midnight - timedelta(days=local_midnight.weekday())
+    local_month_start = local_midnight.replace(day=1)
+    local_year_start = local_midnight.replace(month=1, day=1)
     day_start_utc = local_midnight.astimezone(UTC).replace(tzinfo=None)
     week_start_utc = local_week_start.astimezone(UTC).replace(tzinfo=None)
+    month_start_utc = local_month_start.astimezone(UTC).replace(tzinfo=None)
+    year_start_utc = local_year_start.astimezone(UTC).replace(tzinfo=None)
 
     today_count, today_value = (
         await session.execute(
@@ -78,6 +88,31 @@ async def get_sales_dashboard_data(
             ).where(
                 Order.is_cancelled.is_(False),
                 Order.created_at >= week_start_utc,
+                Order.created_at < moment_utc_naive,
+            )
+        )
+    ).one()
+
+    month_count, month_value = (
+        await session.execute(
+            select(
+                func.count(Order.id),
+                func.coalesce(func.sum(Order.total_centavos), 0),
+            ).where(
+                Order.is_cancelled.is_(False),
+                Order.created_at >= month_start_utc,
+                Order.created_at < moment_utc_naive,
+            )
+        )
+    ).one()
+    year_count, year_value = (
+        await session.execute(
+            select(
+                func.count(Order.id),
+                func.coalesce(func.sum(Order.total_centavos), 0),
+            ).where(
+                Order.is_cancelled.is_(False),
+                Order.created_at >= year_start_utc,
                 Order.created_at < moment_utc_naive,
             )
         )
@@ -109,10 +144,22 @@ async def get_sales_dashboard_data(
             f"{local_week_start.strftime('%b %d')} – "
             f"{local_now.strftime('%b %d, %Y PHT')}"
         ),
+        month_label=(
+            f"{local_month_start.strftime('%b %d')} – "
+            f"{local_now.strftime('%b %d, %Y PHT')}"
+        ),
+        year_label=(
+            f"{local_year_start.strftime('%b %d')} – "
+            f"{local_now.strftime('%b %d, %Y PHT')}"
+        ),
         today_order_count=int(today_count or 0),
         today_order_value_centavos=int(today_value or 0),
         week_order_count=int(week_count or 0),
         week_order_value_centavos=int(week_value or 0),
+        month_order_count=int(month_count or 0),
+        month_order_value_centavos=int(month_value or 0),
+        year_order_count=int(year_count or 0),
+        year_order_value_centavos=int(year_value or 0),
         top_products=[
             TopProduct(
                 sku=sku,

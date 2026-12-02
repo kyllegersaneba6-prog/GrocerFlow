@@ -5,10 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from inventory_order.models import Order, OrderItem, Product, User
+from inventory_order.models import (
+    Order,
+    OrderItem,
+    OrderReturnReceipt,
+    OrderReturnReceiptItem,
+    OrderReturnRequest,
+    Product,
+    User,
+)
 from inventory_order.models.base import utc_now_naive
 from inventory_order.services.catalog import MAX_STORED_INTEGER
 from inventory_order.services.stock_history import record_stock_movement
@@ -49,6 +57,7 @@ class AdminOrderEntry:
     customer_username: str
     customer_email: str | None
     status: str
+    is_cancelled: bool
     total_centavos: int
     created_at: datetime
     updated_at: datetime
@@ -131,14 +140,11 @@ async def list_user_orders(
     ]
 
 
-async def list_admin_orders(session: AsyncSession) -> list[AdminOrderEntry]:
-    """Load all orders for an already-authorized Admin, newest first."""
-    result = await session.execute(
-        select(Order, User)
-        .join(User, User.id == Order.user_id)
-        .order_by(Order.created_at.desc(), Order.id.desc())
-    )
-    order_customers = list(result.all())
+async def _build_admin_order_entries(
+    session: AsyncSession,
+    order_customers: list[tuple[Order, User]],
+) -> list[AdminOrderEntry]:
+    """Load line snapshots and status history for a bounded set of orders."""
     if not order_customers:
         return []
 
@@ -173,6 +179,7 @@ async def list_admin_orders(session: AsyncSession) -> list[AdminOrderEntry]:
             customer_username=customer.username,
             customer_email=customer.email,
             status="cancelled" if order.is_cancelled else order.status,
+            is_cancelled=order.is_cancelled,
             total_centavos=order.total_centavos,
             created_at=order.created_at,
             updated_at=order.updated_at,
@@ -184,6 +191,144 @@ async def list_admin_orders(session: AsyncSession) -> list[AdminOrderEntry]:
         )
         for order, customer in order_customers
     ]
+
+
+async def list_admin_orders(session: AsyncSession) -> list[AdminOrderEntry]:
+    """Load all orders for exports, newest first."""
+    result = await session.execute(
+        select(Order, User)
+        .join(User, User.id == Order.user_id)
+        .order_by(Order.created_at.desc(), Order.id.desc())
+    )
+    return await _build_admin_order_entries(session, list(result.all()))
+
+
+def _admin_order_conditions(
+    *,
+    search_query: str,
+    status_filter: str,
+):
+    """Build bounded list filters without loading every order into Python."""
+    conditions = []
+    if status_filter == "cancelled":
+        conditions.append(Order.is_cancelled.is_(True))
+    elif status_filter == "returned":
+        expected_units = (
+            select(func.coalesce(func.sum(OrderItem.quantity), 0))
+            .where(OrderItem.order_id == Order.id)
+            .correlate(Order)
+            .scalar_subquery()
+        )
+        received_units = (
+            select(func.coalesce(func.sum(OrderReturnReceiptItem.quantity_received), 0))
+            .select_from(OrderReturnReceiptItem)
+            .join(
+                OrderReturnReceipt,
+                OrderReturnReceipt.id == OrderReturnReceiptItem.receipt_id,
+            )
+            .join(
+                OrderReturnRequest,
+                OrderReturnRequest.id == OrderReturnReceipt.request_id,
+            )
+            .where(
+                OrderReturnRequest.order_id == Order.id,
+                OrderReturnRequest.status == "approved",
+            )
+            .correlate(Order)
+            .scalar_subquery()
+        )
+        approved_return_exists = (
+            select(OrderReturnRequest.id)
+            .where(
+                OrderReturnRequest.order_id == Order.id,
+                OrderReturnRequest.status == "approved",
+            )
+            .correlate(Order)
+            .exists()
+        )
+        conditions.append(
+            and_(
+                Order.status == "completed",
+                Order.is_cancelled.is_(False),
+                approved_return_exists,
+                expected_units > 0,
+                received_units >= expected_units,
+            )
+        )
+    elif status_filter in ORDER_STATUSES:
+        conditions.extend(
+            [Order.status == status_filter, Order.is_cancelled.is_(False)]
+        )
+
+    query = search_query.strip().casefold()
+    if query:
+        escaped_query = (
+            query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+        pattern = f"%{escaped_query}%"
+        customer_and_order_matches = or_(
+            func.lower(Order.order_number).like(pattern, escape="\\"),
+            func.lower(User.username).like(pattern, escape="\\"),
+            func.lower(User.email).like(pattern, escape="\\"),
+        )
+        item_match = (
+            select(OrderItem.id)
+            .where(
+                OrderItem.order_id == Order.id,
+                or_(
+                    func.lower(OrderItem.name_snapshot).like(pattern, escape="\\"),
+                    func.lower(OrderItem.sku_snapshot).like(pattern, escape="\\"),
+                ),
+            )
+            .exists()
+        )
+        conditions.append(or_(customer_and_order_matches, item_match))
+    return conditions
+
+
+async def count_admin_orders(
+    session: AsyncSession,
+    *,
+    search_query: str = "",
+    status_filter: str = "all",
+) -> int:
+    """Count filtered orders for the Admin pager without loading their rows."""
+    conditions = _admin_order_conditions(
+        search_query=search_query,
+        status_filter=status_filter,
+    )
+    statement = (
+        select(func.count(Order.id))
+        .join(User, User.id == Order.user_id)
+        .where(*conditions)
+    )
+    return int(await session.scalar(statement) or 0)
+
+
+async def list_admin_orders_page(
+    session: AsyncSession,
+    *,
+    page: int,
+    page_size: int,
+    search_query: str = "",
+    status_filter: str = "all",
+) -> list[AdminOrderEntry]:
+    """Fetch one newest-first Admin order page and its item/status snapshots."""
+    safe_page = max(1, page)
+    safe_page_size = min(max(1, page_size), 100)
+    conditions = _admin_order_conditions(
+        search_query=search_query,
+        status_filter=status_filter,
+    )
+    result = await session.execute(
+        select(Order, User)
+        .join(User, User.id == Order.user_id)
+        .where(*conditions)
+        .order_by(Order.created_at.desc(), Order.id.desc())
+        .offset((safe_page - 1) * safe_page_size)
+        .limit(safe_page_size)
+    )
+    return await _build_admin_order_entries(session, list(result.all()))
 
 
 async def set_order_status(

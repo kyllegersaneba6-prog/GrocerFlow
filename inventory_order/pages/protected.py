@@ -8,12 +8,12 @@ from inventory_order.components.layout import (
     app_header,
     app_toast_provider,
     loading_shell,
-    user_nav_button,
 )
 from inventory_order.state.sales_dashboard import (
     DashboardProductRow,
     SalesDashboardState,
 )
+from inventory_order.pages.shop import user_cart_dialog
 from inventory_order.state.auth import AuthState, UserHomeState
 from inventory_order.state.inventory import InventoryState
 
@@ -38,22 +38,22 @@ def _top_selling_product(product: DashboardProductRow) -> rx.Component:
 
 def _sales_dashboard_panel() -> rx.Component:
     return rx.vstack(
-        rx.hstack(
+        rx.vstack(
             rx.vstack(
-                rx.heading("Sales dashboard", size="5"),
-                rx.text("Order totals and best-selling items.", size="2", color="gray"),
-                align="start",
+                rx.heading("Sales dashboard", size="5", width="100%", text_align="center"),
+                rx.text(
+                    "Order totals and best-selling items.",
+                    size="2",
+                    color="gray",
+                    width="100%",
+                    text_align="center",
+                ),
+                align="center",
                 spacing="1",
-            ),
-            rx.spacer(),
-            rx.button(
-                "Refresh summary",
-                on_click=SalesDashboardState.refresh_dashboard,
-                variant="soft",
+                width="100%",
             ),
             width="100%",
-            align="center",
-            wrap="wrap",
+            spacing="3",
         ),
         rx.cond(
             SalesDashboardState.sales_projection.error != "",
@@ -66,10 +66,18 @@ def _sales_dashboard_panel() -> rx.Component:
                 rx.grid(
                     rx.card(
                         rx.vstack(
-                            rx.text("Order value today", size="2", color="gray"),
+                            rx.text(
+                                "Order value today",
+                                size="2",
+                                color="gray",
+                                width="100%",
+                                text_align="center",
+                            ),
                             rx.heading(
                                 SalesDashboardState.sales_projection.today_order_value_display,
                                 size="7",
+                                width="100%",
+                                text_align="center",
                             ),
                             rx.text(
                                 SalesDashboardState.sales_projection.today_order_count,
@@ -77,18 +85,28 @@ def _sales_dashboard_panel() -> rx.Component:
                                 SalesDashboardState.sales_projection.today_label,
                                 size="2",
                                 color="gray",
+                                width="100%",
+                                text_align="center",
                             ),
-                            align="start",
+                            align="center",
                             spacing="2",
                         ),
                         width="100%",
                     ),
                     rx.card(
                         rx.vstack(
-                            rx.text("Order value this week", size="2", color="gray"),
+                            rx.text(
+                                "Order value this week",
+                                size="2",
+                                color="gray",
+                                width="100%",
+                                text_align="center",
+                            ),
                             rx.heading(
                                 SalesDashboardState.sales_projection.week_order_value_display,
                                 size="7",
+                                width="100%",
+                                text_align="center",
                             ),
                             rx.text(
                                 SalesDashboardState.sales_projection.week_order_count,
@@ -96,28 +114,96 @@ def _sales_dashboard_panel() -> rx.Component:
                                 SalesDashboardState.sales_projection.week_label,
                                 size="2",
                                 color="gray",
+                                width="100%",
+                                text_align="center",
                             ),
-                            align="start",
+                            align="center",
                             spacing="2",
                         ),
                         width="100%",
                     ),
-                    columns={"initial": "1", "md": "2"},
+                    rx.card(
+                        rx.vstack(
+                            rx.text(
+                                "Order value this month",
+                                size="2",
+                                color="gray",
+                                width="100%",
+                                text_align="center",
+                            ),
+                            rx.heading(
+                                SalesDashboardState.sales_projection.month_order_value_display,
+                                size="7",
+                                width="100%",
+                                text_align="center",
+                            ),
+                            rx.text(
+                                SalesDashboardState.sales_projection.month_order_count,
+                                " orders · ",
+                                SalesDashboardState.sales_projection.month_label,
+                                size="2",
+                                color="gray",
+                                width="100%",
+                                text_align="center",
+                            ),
+                            align="center",
+                            spacing="2",
+                        ),
+                        width="100%",
+                    ),
+                    rx.card(
+                        rx.vstack(
+                            rx.text(
+                                "Order value this year",
+                                size="2",
+                                color="gray",
+                                width="100%",
+                                text_align="center",
+                            ),
+                            rx.heading(
+                                SalesDashboardState.sales_projection.year_order_value_display,
+                                size="7",
+                                width="100%",
+                                text_align="center",
+                            ),
+                            rx.text(
+                                SalesDashboardState.sales_projection.year_order_count,
+                                " orders · ",
+                                SalesDashboardState.sales_projection.year_label,
+                                size="2",
+                                color="gray",
+                                width="100%",
+                                text_align="center",
+                            ),
+                            align="center",
+                            spacing="2",
+                        ),
+                        width="100%",
+                    ),
+                    columns={"initial": "1", "sm": "2", "lg": "4"},
                     spacing="4",
                     width="100%",
                 ),
                 rx.card(
                     rx.vstack(
                         rx.vstack(
-                            rx.heading("Top products this week", size="4"),
+                            rx.heading(
+                                "Top products this week",
+                                size="4",
+                                width="100%",
+                                text_align="center",
+                            ),
                             rx.text(
                                 "Ranked by units ordered · ",
                                 SalesDashboardState.sales_projection.week_label,
                                 size="2",
                                 color="gray",
+                                width="100%",
+                                text_align="center",
                             ),
-                            align="start",
+                            align="center",
                             spacing="1",
+                            width="100%",
                         ),
                         rx.cond(
                             SalesDashboardState.sales_projection.top_products.length() == 0,
@@ -145,6 +231,8 @@ def _sales_dashboard_panel() -> rx.Component:
                     "Reporting periods use Philippine time (UTC+8).",
                     size="1",
                     color="gray",
+                    width="100%",
+                    text_align="center",
                 ),
                 width="100%",
                 spacing="4",
@@ -161,72 +249,35 @@ def admin_home_page() -> rx.Component:
         app_header(role="admin", active="dashboard", logout_handler=InventoryState.logout),
         rx.vstack(
             rx.vstack(
-                rx.badge("Administration", color_scheme="indigo", variant="soft"),
-                rx.heading("Admin dashboard", size="8"),
+                rx.heading(
+                    "Admin dashboard",
+                    size="7",
+                    width="100%",
+                    text_align="center",
+                ),
                 rx.text(
                     "Manage your product catalog, stock levels, and incoming customer orders.",
                     color="gray",
-                    size="3",
+                    width="100%",
+                    text_align="center",
                 ),
-                align="start",
-                spacing="3",
+                align="center",
                 width="100%",
+                spacing="1",
             ),
             _sales_dashboard_panel(),
-            rx.grid(
-                rx.card(
-                    rx.vstack(
-                        rx.badge("INVENTORY", color_scheme="blue", variant="soft"),
-                        rx.heading("Products and stock", size="5"),
-                        rx.text(
-                            "Search the catalog, update PHP prices, and adjust available stock. "
-                            "Threshold badges help identify products that need attention.",
-                            color="gray",
-                        ),
-                        rx.link(
-                            rx.button("Open inventory", width="100%"),
-                            href="/admin/inventory",
-                            width="100%",
-                        ),
-                        align="start",
-                        spacing="3",
-                        width="100%",
-                    ),
-                    width="100%",
-                ),
-                rx.card(
-                    rx.vstack(
-                        rx.badge("ORDERS", color_scheme="green", variant="soft"),
-                        rx.heading("Customer orders", size="5"),
-                        rx.text(
-                            "Review each order's customer, saved item prices, total, and current status.",
-                            color="gray",
-                        ),
-                        rx.link(
-                            rx.button("Review orders", variant="soft", width="100%"),
-                            href="/admin/orders",
-                            width="100%",
-                        ),
-                        align="start",
-                        spacing="3",
-                        width="100%",
-                    ),
-                    width="100%",
-                ),
-                columns={"initial": "1", "md": "2"},
-                spacing="4",
-                width="100%",
-            ),
             width="100%",
-            max_width="76rem",
-            padding={"initial": "1.25rem", "md": "2.5rem"},
-            spacing="6",
-            align="start",
+            max_width="96rem",
+            margin_x="auto",
+            padding={"initial": "1rem", "md": "2rem"},
+            spacing="5",
+            align="center",
         ),
         width="100%",
         min_height="100vh",
         align="start",
         spacing="0",
+        class_name="app-page",
     )
     return rx.cond(
         SalesDashboardState.auth_status == "checking",
@@ -241,7 +292,12 @@ def admin_home_page() -> rx.Component:
 
 def user_home_page() -> rx.Component:
     private_content = rx.vstack(
-        app_header(role="user", active="", logout_handler=AuthState.logout),
+        app_header(
+            role="user",
+            active="",
+            logout_handler=AuthState.logout,
+            trailing_action=user_cart_dialog(),
+        ),
         rx.vstack(
             rx.heading("User account", size="7"),
             rx.text("Browse the catalog, manage your cart, and review your order history."),
@@ -267,7 +323,12 @@ def user_home_page() -> rx.Component:
 def user_private_view_page() -> rx.Component:
     private_content = rx.vstack(
         app_toast_provider(),
-        app_header(role="user", active="account", logout_handler=UserHomeState.logout),
+        app_header(
+            role="user",
+            active="account",
+            logout_handler=UserHomeState.logout,
+            trailing_action=user_cart_dialog(),
+        ),
         rx.cond(
             (AuthState.pending_navigation == "account") | UserHomeState.account_loading,
             rx.center(
@@ -279,6 +340,7 @@ def user_private_view_page() -> rx.Component:
                 ),
                 min_height="65vh",
                 width="100%",
+                class_name="app-loading-state",
             ),
             rx.cond(
                 UserHomeState.account_load_error != "",
@@ -318,7 +380,7 @@ def user_private_view_page() -> rx.Component:
                                     rx.vstack(
                                         rx.heading("Account details", size="5"),
                                         rx.text(
-                                            "Your username is shown on your account. Current password confirmation is required to save changes.",
+                                            "Your username is shown on your account. You will confirm your current password before saving changes.",
                                             size="2",
                                             color="gray",
                                         ),
@@ -367,25 +429,6 @@ def user_private_view_page() -> rx.Component:
                                         spacing="1",
                                         width="100%",
                                     ),
-                                    rx.vstack(
-                                        rx.el.label(
-                                            "Current password",
-                                            html_for="profile-current-password",
-                                            class_name="form-label",
-                                        ),
-                                        rx.input(
-                                            id="profile-current-password",
-                                            name="current_password",
-                                            type="password",
-                                            required=True,
-                                            max_length=256,
-                                            aria_label="Current password to confirm profile changes",
-                                            width="100%",
-                                        ),
-                                        align="start",
-                                        spacing="1",
-                                        width="100%",
-                                    ),
                                     rx.button(
                                         rx.cond(
                                             UserHomeState.profile_saving,
@@ -404,8 +447,8 @@ def user_private_view_page() -> rx.Component:
                                     align="start",
                                     spacing="4",
                                 ),
-                                on_submit=UserHomeState.save_profile,
-                                reset_on_submit=True,
+                                on_submit=UserHomeState.begin_profile_save,
+                                reset_on_submit=False,
                                 width="100%",
                             ),
                             width="100%",
@@ -507,35 +550,80 @@ def user_private_view_page() -> rx.Component:
                             ),
                             width="100%",
                         ),
-                        columns={"initial": "1", "md": "2"},
+                        columns={"initial": "1", "md": "1"},
                         spacing="4",
                         width="100%",
                     ),
-                    rx.card(
-                        rx.vstack(
-                            rx.text(
-                                "Your cart and order history stay scoped to your account.",
-                                color="gray",
+                    rx.dialog.root(
+                        rx.dialog.content(
+                            rx.dialog.title("Confirm account changes"),
+                            rx.dialog.description(
+                                "Enter your current password to save your account details."
                             ),
-                            rx.hstack(
-                                user_nav_button("Browse shop", "/user", "shop"),
-                                user_nav_button(
-                                    "View my orders",
-                                    "/user/orders",
-                                    "orders",
-                                    variant="soft",
+                            rx.form(
+                                rx.vstack(
+                                    rx.vstack(
+                                        rx.el.label(
+                                            "Current password",
+                                            html_for="profile-current-password",
+                                            class_name="form-label",
+                                        ),
+                                        rx.input(
+                                            id="profile-current-password",
+                                            name="current_password",
+                                            type="password",
+                                            value=UserHomeState.profile_current_password,
+                                            on_change=UserHomeState.set_profile_current_password,
+                                            required=True,
+                                            max_length=256,
+                                            aria_label="Current password to confirm profile changes",
+                                            width="100%",
+                                        ),
+                                        align="start",
+                                        spacing="1",
+                                        width="100%",
+                                    ),
+                                    rx.hstack(
+                                        rx.dialog.close(
+                                            rx.button(
+                                                "Cancel",
+                                                type="button",
+                                                variant="soft",
+                                            ),
+                                        ),
+                                        rx.button(
+                                            rx.cond(
+                                                UserHomeState.profile_saving,
+                                                rx.hstack(
+                                                    rx.spinner(size="1"),
+                                                    rx.text("Saving…"),
+                                                    spacing="2",
+                                                ),
+                                                "Save account details",
+                                            ),
+                                            type="submit",
+                                            disabled=UserHomeState.profile_saving,
+                                        ),
+                                        justify="end",
+                                        width="100%",
+                                    ),
+                                    width="100%",
+                                    align="start",
+                                    spacing="4",
                                 ),
-                                wrap="wrap",
-                                class_name="user-account-actions",
+                                on_submit=UserHomeState.save_profile,
+                                reset_on_submit=False,
+                                width="100%",
                             ),
-                            align="start",
-                            spacing="3",
-                            width="100%",
+                            max_width="28rem",
+                            width="calc(100vw - 2rem)",
+                            class_name="app-dialog-content",
                         ),
-                        width="100%",
+                        open=UserHomeState.profile_confirm_open,
+                        on_open_change=UserHomeState.set_profile_confirm_open,
                     ),
                     width="100%",
-                    max_width="72rem",
+                    max_width="48rem",
                     margin_x="auto",
                     padding={"initial": "1.25rem", "md": "2.5rem"},
                     spacing="4",

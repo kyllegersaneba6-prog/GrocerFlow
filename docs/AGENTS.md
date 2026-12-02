@@ -3,7 +3,7 @@
 ## Purpose and authority
 Continue and improve an **existing** locally runnable, role-based **Grocery Inventory & Order System** using **Python Reflex (`rx`)**. Optimize for the six criteria in the uploaded *Python Reflex Project Evaluation Rubric* (2 pages, 100 points). The rubric is the grading source of truth; the implementation defaults in this file are proposals, not additional rubric requirements.
 
-Read this file before making changes. If `CODEX_BUILD_PROMPTS.md` is present, use it as a reference, but **do not rerun the original 10-step build sequence** merely because the file lists it. The user reports that the original 10 Codex prompts were already completed; that is a progress report, **not proof that every rubric requirement passed testing**. **This is an existing project, not a greenfield app.** First inspect the repository, git status, configuration, database, migrations, existing UI, state and tests. Preserve working code and data; implement only missing rubric functionality. Do not silently switch from Reflex to a React/Vue/Django/Flask frontend or invent a separate frontend stack.
+Read `docs/AGENTS.md` before making changes. If `docs/CODEX_BUILD_PROMPTS.md` is present, use it as a reference, but **do not rerun the original 10-step build sequence** merely because the file lists it. The user reports that the original 10 Codex prompts were already completed; that is a progress report, **not proof that every rubric requirement passed testing**. **This is an existing project, not a greenfield app.** First inspect the repository, git status, configuration, database, migrations, existing UI, state and tests. Preserve working code and data; implement only missing rubric functionality. Do not silently switch from Reflex to a React/Vue/Django/Flask frontend or invent a separate frontend stack.
 
 **Repository access:** The starter pack contains instructions and the rubric, NOT the user's source repository. Codex must run in the actual existing project folder. If no source files (e.g. `rxconfig.py`, application package) are found, stop and request the correct repository/folder rather than scaffolding an unrelated app.
 
@@ -17,11 +17,11 @@ Read this file before making changes. If `CODEX_BUILD_PROMPTS.md` is present, us
 
 
 ## Current continuation strategy — Phase 2 (after the original 10 prompts)
-The user's next work is an **evidence-based review of the existing implementation**, not another scaffold. This `AGENTS.md` applies to Codex in the actual source repository and supersedes any older prompt that assumes features have not yet been built.
+The user's next work is an **evidence-based review of the existing implementation**, not another scaffold. This `docs/AGENTS.md` applies to Codex in the actual source repository and supersedes any older prompt that assumes features have not yet been built.
 
 ### Required first action: Prompt 11 — Read-only audit (Plan Mode)
 1. Inspect repository structure, `git status`, active branches, Python/Reflex versions, database configuration/migrations, existing login/signup, Admin/User flows, cart, checkout, Admin order list, synchronization mechanisms, and tests.
-2. Check each of the six rubric criteria using actual code and reproducible evidence. Create or update `RUBRIC_CHECKLIST.md`, marking each item **pass**, **partial**, **fail**, or **not tested**. Do not infer a pass just because a page or event handler exists.
+2. Check each of the six rubric criteria using actual code and reproducible evidence. Create or update `docs/RUBRIC_CHECKLIST.md`, marking each item **pass**, **partial**, **fail**, or **not tested**. Do not infer a pass just because a page or event handler exists.
 3. Identify blockers first: role bypass, cross-user data leakage, incorrect stock arithmetic, non-atomic checkout, broken routes, and synchronization requiring manual refresh.
 4. Return a prioritized backlog with explicit files/functions, reproduction steps, test commands, risks, and a single recommended next build task. **Do not edit source code during this audit.**
 
@@ -61,9 +61,13 @@ The user's next work is an **evidence-based review of the existing implementatio
 Illustrative directory structure **only if already compatible with the repository** (adapt to actual package/paths; do not move existing files to match this drawing):
 
 ```text
-AGENTS.md
-CODEX_BUILD_PROMPTS.md
-README.md
+docs/
+  AGENTS.md
+  CLASSROOM_ASSESSMENT_GUIDE.md
+  CODEX_BUILD_PROMPTS.md
+  README.md
+  RUBRIC_CHECKLIST.md
+  Structure.md
 pyproject.toml / requirements.txt
 rxconfig.py
 <existing_reflex_package>/
@@ -124,10 +128,10 @@ tests/
 - Two-session test/manual evidence: User checkout updates Admin inventory and orders without manual reload. Record observed latency and mechanism.
 - Smoke-test the **existing** app starts and routes compile, existing data survives any safe migration, errors display clearly, and a fresh test database (not production/development user data) can initialize safely.
 - Run available `pytest`, formatting/lint/type checks, and Reflex compile/run commands appropriate to the pinned version. Report **exact commands and actual results**; never claim tests were run if not executed.
-- Add a `RUBRIC_CHECKLIST.md` during the project with each rubric criterion, evidence, and status (`pass` / `partial` / `not tested`).
+- Add `docs/RUBRIC_CHECKLIST.md` during the project with each rubric criterion, evidence, and status (`pass` / `partial` / `not tested`).
 
 ## Codex working agreement
-1. Before each build phase, read `AGENTS.md`, the relevant continuation prompt (11–16) if present, the live code, and `RUBRIC_CHECKLIST.md` if it exists. If `CODEX_BUILD_PROMPTS.md` contains only original prompts 0–9, do not re-execute them.
+1. Before each build phase, read `docs/AGENTS.md`, the relevant continuation prompt (11–16) in `docs/CODEX_BUILD_PROMPTS.md` if present, the live code, and `docs/RUBRIC_CHECKLIST.md` if it exists. If `docs/CODEX_BUILD_PROMPTS.md` contains only original prompts 0–9, do not re-execute them.
 2. Start with a **read-only inventory of the real repository**: git status/changes, currently working routes/states, signup/login, products, checkout, cross-session sync, database/migrations, environment and tests. Identify the smallest missing rubric feature. Do not assume earlier Codex prompts were never implemented.
 3. Implement **one verified gap at a time**, skipping or adapting phases already complete. Make small, coherent changes; do not rewrite unrelated or working code, delete data, run destructive database resets, downgrade/upgrade dependencies unnecessarily, or break existing routes.
 4. Keep changes runnable. Add focused tests for each implemented behavior, execute them, and fix failures before starting another phase.

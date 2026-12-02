@@ -255,6 +255,7 @@ def _cart_panel() -> rx.Component:
                                 spacing="3",
                             ),
                             max_width="28rem",
+                            class_name="app-dialog-content",
                         ),
                     ),
                     rx.fragment(),
@@ -274,6 +275,7 @@ def _cart_panel() -> rx.Component:
                     ),
                     min_height="11rem",
                     width="100%",
+                    class_name="app-empty-state",
                 ),
                 rx.vstack(
                     rx.foreach(ShopState.cart_items, _cart_row),
@@ -421,8 +423,8 @@ def _cart_panel() -> rx.Component:
     )
 
 
-def _cart_dialog() -> rx.Component:
-    """Keep cart management available from the header without taking catalog space."""
+def user_cart_dialog() -> rx.Component:
+    """Share the cart button and dialog across every User header."""
     return rx.dialog.root(
         rx.dialog.trigger(
             rx.button(
@@ -475,7 +477,7 @@ def shop_page() -> rx.Component:
             role="user",
             active="shop",
             logout_handler=ShopState.logout,
-            trailing_action=_cart_dialog(),
+            trailing_action=user_cart_dialog(),
         ),
         rx.cond(
             AuthState.pending_navigation == "shop",
@@ -488,6 +490,7 @@ def shop_page() -> rx.Component:
                 ),
                 min_height="65vh",
                 width="100%",
+                class_name="app-loading-state",
             ),
             rx.vstack(
             rx.vstack(
@@ -561,6 +564,7 @@ def shop_page() -> rx.Component:
                             ),
                             min_height="26rem",
                             width="100%",
+                            class_name="app-loading-state",
                         ),
                         rx.cond(
                             ShopState.filtered_catalog == [],
@@ -587,6 +591,7 @@ def shop_page() -> rx.Component:
                                 ),
                                 min_height="18rem",
                                 width="100%",
+                                class_name="app-empty-state",
                             ),
                             rx.grid(
                                 rx.foreach(ShopState.filtered_catalog, _catalog_card),

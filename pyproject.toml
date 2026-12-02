@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "inventory-order-system"
 version = "0.1.0"
 description = "A local Python Reflex inventory and order system."
-readme = "README.md"
+readme = "docs/README.md"
 requires-python = ">=3.11,<3.15"
 dependencies = [
     "reflex[db]==0.10.0",
