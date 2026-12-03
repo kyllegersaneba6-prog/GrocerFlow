@@ -16,7 +16,7 @@ from inventory_order.state.auth import AuthState
 from inventory_order.state.orders import OrderHistoryView, UserOrdersState
 
 
-def _order_card(order: OrderHistoryView) -> rx.Component:
+def _order_details(order: OrderHistoryView) -> rx.Component:
     return rx.card(
         rx.vstack(
             rx.heading(
@@ -39,20 +39,24 @@ def _order_card(order: OrderHistoryView) -> rx.Component:
                 rx.spacer(),
                 rx.badge(
                     rx.cond(
-                        order.status == "cancelled",
-                        "Cancelled",
+                        order.status == "rejected",
+                        "Rejected",
                         rx.cond(
-                            order.status == "pending",
-                            "Pending",
+                            order.status == "cancelled",
+                            "Cancelled",
                             rx.cond(
-                                order.status == "processing",
-                                "Processing",
-                                "Completed",
+                                order.status == "pending",
+                                "Pending",
+                                rx.cond(
+                                    order.status == "processing",
+                                    "Accepted",
+                                    "Completed",
+                                ),
                             ),
                         ),
                     ),
                     color_scheme=rx.cond(
-                        order.status == "cancelled",
+                        (order.status == "cancelled") | (order.status == "rejected"),
                         "red",
                         rx.cond(
                             order.status == "completed",
@@ -68,13 +72,33 @@ def _order_card(order: OrderHistoryView) -> rx.Component:
             ),
             rx.separator(),
             rx.cond(
-                order.status == "cancelled",
+                order.status == "rejected",
                 rx.text(
-                    "This order was cancelled and its items were returned to inventory.",
+                    "The Admin rejected this order. Its reserved items were returned to inventory.",
                     color="red",
                     size="2",
                 ),
-                rx.fragment(),
+                rx.cond(
+                    order.status == "cancelled",
+                    rx.text(
+                        "This order was cancelled and its items were returned to inventory.",
+                        color="red",
+                        size="2",
+                    ),
+                    rx.cond(
+                        order.status == "processing",
+                        rx.text("The Admin accepted this order and it is being processed.", color="blue", size="2"),
+                        rx.cond(
+                            order.status == "completed",
+                            rx.text(
+                                "You confirmed receipt of this order.",
+                                color="green",
+                                size="2",
+                            ),
+                            rx.fragment(),
+                        ),
+                    ),
+                ),
             ),
             rx.text(
                 order.items_summary,
@@ -180,6 +204,18 @@ def _order_card(order: OrderHistoryView) -> rx.Component:
                     class_name="receipt-print-button",
                 ),
                 rx.cond(
+                    order.status == "processing",
+                    rx.button(
+                        "Order received",
+                        on_click=UserOrdersState.confirm_order_received(
+                            order.order_id
+                        ),
+                        color_scheme="green",
+                        disabled=UserOrdersState.order_action_pending,
+                    ),
+                    rx.fragment(),
+                ),
+                rx.cond(
                     order.status == "pending",
                     rx.alert_dialog.root(
                         rx.alert_dialog.trigger(
@@ -246,6 +282,98 @@ def _order_card(order: OrderHistoryView) -> rx.Component:
             "order-receipt-card print-target",
             "order-receipt-card",
         ),
+    )
+
+
+def _order_row(order: OrderHistoryView) -> rx.Component:
+    """Keep the order list scannable; show the full receipt on demand."""
+    return rx.card(
+        rx.hstack(
+            rx.vstack(
+                rx.text(order.order_number, weight="bold", size="2"),
+                rx.text(order.created_at_display, color="gray", size="2"),
+                align="start",
+                spacing="1",
+                min_width="0",
+                flex="1",
+            ),
+            rx.cond(
+                order.return_request_status != "",
+                rx.badge(
+                    rx.cond(
+                        order.return_request_status == "pending",
+                        "Return pending",
+                        rx.cond(
+                            order.return_request_status == "approved",
+                            "Return approved",
+                            "Return rejected",
+                        ),
+                    ),
+                    color_scheme=rx.cond(
+                        order.return_request_status == "approved",
+                        "green",
+                        rx.cond(
+                            order.return_request_status == "rejected",
+                            "red",
+                            "orange",
+                        ),
+                    ),
+                    variant="soft",
+                ),
+                rx.fragment(),
+            ),
+            rx.badge(
+                rx.cond(
+                    order.status == "rejected",
+                    "Rejected",
+                    rx.cond(
+                        order.status == "cancelled",
+                        "Cancelled",
+                        rx.cond(
+                            order.status == "pending",
+                            "Pending",
+                            rx.cond(
+                                order.status == "processing",
+                                "Accepted",
+                                "Completed",
+                            ),
+                        ),
+                    ),
+                ),
+                color_scheme=rx.cond(
+                    (order.status == "cancelled") | (order.status == "rejected"),
+                    "red",
+                    rx.cond(
+                        order.status == "completed",
+                        "green",
+                        rx.cond(order.status == "pending", "orange", "blue"),
+                    ),
+                ),
+                variant="soft",
+            ),
+            rx.text(order.total_display, weight="bold", white_space="nowrap"),
+            rx.button(
+                "View",
+                on_click=UserOrdersState.open_order_details(order.order_id),
+                variant="soft",
+                size="2",
+                aria_label=f"View order {order.order_number}",
+            ),
+            align="center",
+            width="100%",
+            wrap="wrap",
+            spacing="3",
+        ),
+        width="100%",
+        class_name="user-order-row",
+    )
+
+
+def _selected_order_detail(order: OrderHistoryView) -> rx.Component:
+    return rx.cond(
+        UserOrdersState.selected_order_id == order.order_id,
+        _order_details(order),
+        rx.fragment(),
     )
 
 
@@ -320,6 +448,7 @@ def _orders_subnav() -> rx.Component:
         _order_filter_button("Completed", "completed"),
         _order_filter_button("Return/Refund", "return_refund"),
         _order_filter_button("Cancelled", "cancelled"),
+        _order_filter_button("Rejected", "rejected"),
         width="100%",
         wrap="wrap",
         spacing="2",
@@ -350,6 +479,16 @@ def order_history_page() -> rx.Component:
                 rx.text(UserOrdersState.orders_error, color="red", role="alert", width="100%"),
                 rx.fragment(),
             ),
+            rx.hstack(
+                rx.spacer(),
+                rx.button(
+                    rx.cond(UserOrdersState.is_loading_orders, "Refreshing…", "Refresh orders"),
+                    on_click=UserOrdersState.refresh_orders,
+                    disabled=UserOrdersState.is_loading_orders,
+                    variant="soft",
+                ),
+                width="100%",
+            ),
             rx.cond(
                 UserOrdersState.is_loading_orders
                 | (AuthState.pending_navigation == "orders"),
@@ -371,6 +510,25 @@ def order_history_page() -> rx.Component:
                         rx.fragment(),
                     ),
                     _orders_subnav(),
+                    rx.cond(
+                        UserOrdersState.order_filter == "completed",
+                        rx.text(
+                            "Orders you confirmed received stay here until a return/refund request is approved.",
+                            color="gray",
+                            size="2",
+                            width="100%",
+                        ),
+                        rx.cond(
+                            UserOrdersState.order_filter == "return_refund",
+                            rx.text(
+                                "This section shows approved return/refund requests and their details.",
+                                color="gray",
+                                size="2",
+                                width="100%",
+                            ),
+                            rx.fragment(),
+                        ),
+                    ),
                     rx.cond(
                         UserOrdersState.filtered_orders == [],
                         rx.center(
@@ -404,10 +562,10 @@ def order_history_page() -> rx.Component:
                             class_name="app-empty-state",
                         ),
                         rx.vstack(
-                            rx.foreach(UserOrdersState.filtered_orders, _order_card),
+                            rx.foreach(UserOrdersState.filtered_orders, _order_row),
                             width="100%",
                             align="stretch",
-                            spacing="4",
+                            spacing="2",
                         ),
                     ),
                     width="100%",
@@ -421,6 +579,31 @@ def order_history_page() -> rx.Component:
             align="stretch",
             padding={"initial": "1rem", "md": "2rem"},
             spacing="5",
+        ),
+        rx.dialog.root(
+            rx.dialog.content(
+                rx.hstack(
+                    rx.dialog.title("Order details"),
+                    rx.spacer(),
+                    rx.dialog.close(rx.button("Close", variant="ghost")),
+                    width="100%",
+                    align="center",
+                ),
+                rx.dialog.description(
+                    "Your saved items, order status, receipt, and available actions."
+                ),
+                rx.foreach(
+                    UserOrdersState.filtered_orders,
+                    _selected_order_detail,
+                ),
+                max_width="48rem",
+                width="calc(100vw - 2rem)",
+                max_height="90vh",
+                overflow_y="auto",
+                class_name="app-dialog-content",
+            ),
+            open=UserOrdersState.selected_order_id != None,
+            on_open_change=UserOrdersState.set_order_detail_dialog_open,
         ),
         width="100%",
         min_height="100vh",

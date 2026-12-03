@@ -85,6 +85,7 @@ class OrderCancellationError(ValueError):
 
 
 ORDER_STATUSES = frozenset({"pending", "processing", "completed"})
+ADMIN_ORDER_STATUSES = frozenset({"processing"})
 
 
 async def list_user_orders(
@@ -130,7 +131,13 @@ async def list_user_orders(
         OrderHistoryEntry(
             order_id=order.id,
             order_number=order.order_number,
-            status="cancelled" if order.is_cancelled else order.status,
+            status=(
+                "rejected"
+                if order.is_cancelled and order.cancelled_by_role == "admin"
+                else "cancelled"
+                if order.is_cancelled
+                else order.status
+            ),
             total_centavos=order.total_centavos,
             created_at=order.created_at,
             items=tuple(items_by_order[order.id]),
@@ -211,7 +218,22 @@ def _admin_order_conditions(
     """Build bounded list filters without loading every order into Python."""
     conditions = []
     if status_filter == "cancelled":
-        conditions.append(Order.is_cancelled.is_(True))
+        conditions.extend(
+            [
+                Order.is_cancelled.is_(True),
+                or_(
+                    Order.cancelled_by_role.is_(None),
+                    Order.cancelled_by_role != "admin",
+                ),
+            ]
+        )
+    elif status_filter == "rejected":
+        conditions.extend(
+            [
+                Order.is_cancelled.is_(True),
+                Order.cancelled_by_role == "admin",
+            ]
+        )
     elif status_filter == "returned":
         expected_units = (
             select(func.coalesce(func.sum(OrderItem.quantity), 0))
@@ -344,10 +366,12 @@ async def set_order_status(
     if isinstance(order_id, bool) or not isinstance(order_id, int) or order_id < 1:
         raise OrderNotFoundError("Order was not found.")
     if not isinstance(status, str):
-        raise InvalidOrderStatusError("Choose Pending, Processing, or Completed.")
+        raise InvalidOrderStatusError("Admins can only accept pending orders.")
     normalized_status = status.strip().casefold()
-    if normalized_status not in ORDER_STATUSES:
-        raise InvalidOrderStatusError("Choose Pending, Processing, or Completed.")
+    if normalized_status not in ADMIN_ORDER_STATUSES:
+        raise InvalidOrderStatusError(
+            "Admins can accept orders; users confirm when they receive them."
+        )
     if (
         isinstance(actor_user_id, bool)
         or not isinstance(actor_user_id, int)
@@ -368,6 +392,11 @@ async def set_order_status(
         raise InvalidOrderStatusError("A cancelled order cannot be changed.")
     if order.status == normalized_status:
         return order
+    allowed_next_statuses = {"pending": {"processing"}}
+    if normalized_status not in allowed_next_statuses.get(order.status, set()):
+        raise InvalidOrderStatusError(
+            "Only pending orders can be accepted by an Admin. Users confirm receipt."
+        )
 
     changed_at = utc_now_naive()
     result = await session.execute(
@@ -409,6 +438,88 @@ async def set_order_status(
         raise OrderNotFoundError("Order was not found.")
     await session.flush()
     return order
+
+
+async def mark_order_received(
+    session: AsyncSession,
+    *,
+    order_id: int,
+    owner_user_id: int,
+    actor_user_id: int,
+    actor_username: str,
+    actor_role: str,
+) -> tuple[Order, bool]:
+    """Complete an accepted order only when its owning User confirms receipt."""
+    if isinstance(order_id, bool) or not isinstance(order_id, int) or order_id < 1:
+        raise OrderNotFoundError("Order was not found.")
+    if (
+        isinstance(owner_user_id, bool)
+        or not isinstance(owner_user_id, int)
+        or owner_user_id < 1
+        or isinstance(actor_user_id, bool)
+        or not isinstance(actor_user_id, int)
+        or actor_user_id != owner_user_id
+        or not isinstance(actor_username, str)
+        or not 1 <= len(actor_username.strip()) <= 64
+        or actor_role != "user"
+    ):
+        raise InvalidOrderStatusError("Only the order's owner can confirm receipt.")
+
+    order = await session.scalar(
+        select(Order)
+        .where(Order.id == order_id, Order.user_id == owner_user_id)
+        .with_for_update()
+    )
+    if order is None:
+        raise OrderNotFoundError("Order was not found.")
+    if order.is_cancelled or order.status == "cancelled":
+        raise InvalidOrderStatusError("A cancelled order cannot be marked received.")
+    if order.status == "completed":
+        return order, False
+    if order.status != "processing":
+        raise InvalidOrderStatusError(
+            "The Admin must accept this order before you can confirm receipt."
+        )
+
+    changed_at = utc_now_naive()
+    result = await session.execute(
+        update(Order)
+        .where(
+            Order.id == order_id,
+            Order.user_id == owner_user_id,
+            Order.is_cancelled.is_(False),
+            Order.status == "processing",
+        )
+        .values(status="completed", updated_at=changed_at)
+    )
+    if result.rowcount != 1:
+        latest_order = await session.scalar(
+            select(Order)
+            .where(Order.id == order_id, Order.user_id == owner_user_id)
+            .execution_options(populate_existing=True)
+        )
+        if latest_order is None:
+            raise OrderNotFoundError("Order was not found.")
+        if latest_order.status == "completed" and not latest_order.is_cancelled:
+            return latest_order, False
+        raise InvalidOrderStatusError(
+            "The order status changed. Refresh your orders and try again."
+        )
+
+    await record_order_status_event(
+        session,
+        order_id=order_id,
+        status="completed",
+        actor_user_id=actor_user_id,
+        actor_username=actor_username,
+        actor_role=actor_role,
+        changed_at=changed_at,
+    )
+    completed_order = await session.get(Order, order_id, populate_existing=True)
+    if completed_order is None:
+        raise OrderNotFoundError("Order was not found.")
+    await session.flush()
+    return completed_order, True
 
 
 async def cancel_order(
@@ -512,7 +623,11 @@ async def cancel_order(
             product=product,
             stock_before=stock_before,
             stock_after=stock_after,
-            reason=f"Cancelled order {order.order_number}; returned to stock",
+            reason=(
+                f"Rejected order {order.order_number}; returned to stock"
+                if actor_role == "admin"
+                else f"Cancelled order {order.order_number}; returned to stock"
+            ),
             movement_type="adjustment",
             actor_user_id=actor_user_id,
             actor_username=actor_username.strip(),
@@ -532,7 +647,7 @@ async def cancel_order(
     await notify_user_order_status(
         session,
         order=order,
-        status="cancelled",
+        status="rejected" if actor_role == "admin" else "cancelled",
     )
     await session.flush()
     return order

@@ -95,6 +95,11 @@ class AuthState(rx.State):
         if destination in {"shop", "orders", "account"}:
             self.pending_navigation = destination
 
+    def begin_admin_navigation(self, destination: str) -> None:
+        """Show immediate feedback while an Admin page is opening."""
+        if destination in {"dashboard", "inventory", "stock-history", "orders"}:
+            self.pending_navigation = destination
+
     async def _link_user_notification_feed(self) -> bool:
         """Join the notification invalidation feed after its server-side role check."""
         try:
@@ -423,7 +428,6 @@ class UserHomeState(AuthState):
             if principal is None:
                 self.view_message = ""
                 return rx.redirect(redirect_to or "/login")
-            await self._link_user_notification_feed()
             async with SessionFactory.begin() as session:
                 settings = await get_user_account_settings(
                     session,

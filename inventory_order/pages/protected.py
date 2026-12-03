@@ -7,6 +7,7 @@ import reflex as rx
 from inventory_order.components.layout import (
     app_header,
     app_toast_provider,
+    content_loading_state,
     loading_shell,
 )
 from inventory_order.state.sales_dashboard import (
@@ -265,7 +266,11 @@ def admin_home_page() -> rx.Component:
                 width="100%",
                 spacing="1",
             ),
-            _sales_dashboard_panel(),
+            rx.cond(
+                AuthState.pending_navigation == "dashboard",
+                content_loading_state("Loading dashboard…"),
+                _sales_dashboard_panel(),
+            ),
             width="100%",
             max_width="96rem",
             margin_x="auto",

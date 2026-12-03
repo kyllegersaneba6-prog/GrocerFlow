@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import reflex as rx
 
-from inventory_order.components.layout import app_header, app_toast_provider, loading_shell
+from inventory_order.components.layout import (
+    app_header,
+    app_toast_provider,
+    content_loading_state,
+    loading_shell,
+)
 from inventory_order.components.order_timeline import order_status_timeline
 from inventory_order.state.admin_orders import (
     ADMIN_ORDER_PAGE_SIZE,
@@ -15,7 +20,7 @@ from inventory_order.state.admin_orders import (
 from inventory_order.state.auth import AuthState
 
 
-def _admin_order_card(order: AdminOrderView) -> rx.Component:
+def _admin_order_details(order: AdminOrderView) -> rx.Component:
     return rx.card(
         rx.vstack(
             rx.vstack(
@@ -37,7 +42,7 @@ def _admin_order_card(order: AdminOrderView) -> rx.Component:
                     rx.cond(
                         order.cancelled_by_display != "",
                         rx.text(
-                            "Cancelled by ",
+                            rx.cond(order.is_rejected, "Rejected by ", "Cancelled by "),
                             order.cancelled_by_display,
                             color="gray",
                             size="2",
@@ -74,7 +79,7 @@ def _admin_order_card(order: AdminOrderView) -> rx.Component:
                         rx.fragment(),
                     ),
                     rx.badge(
-                        order.status.title(),
+                        rx.cond(order.is_rejected, "Rejected", order.status.title()),
                         color_scheme=rx.cond(
                             order.status == "cancelled",
                             "red",
@@ -130,72 +135,84 @@ def _admin_order_card(order: AdminOrderView) -> rx.Component:
             rx.grid(
                 rx.text("Last updated: ", order.updated_at_display, color="gray", size="2"),
                 rx.vstack(
-                    rx.text("Update status", weight="medium"),
                     rx.cond(
                         order.status == "cancelled",
                         rx.badge(
-                            "Cancelled — stock returned",
+                            rx.cond(
+                                order.is_rejected,
+                                "Rejected — stock returned",
+                                "Cancelled — stock returned",
+                            ),
                             color_scheme="red",
                             variant="soft",
                         ),
-                        rx.select(
-                            ["Pending", "Processing", "Completed"],
-                            value=rx.cond(
-                                order.status == "pending",
-                                "Pending",
-                                rx.cond(
-                                    order.status == "processing",
-                                    "Processing",
-                                    "Completed",
-                                ),
-                            ),
-                            on_change=lambda status: AdminOrdersState.change_order_status(
-                                order.order_id,
-                                status,
-                            ),
-                            disabled=AdminOrdersState.order_action_pending,
-                            aria_label=f"Status for {order.order_number}",
-                            width="100%",
-                        ),
-                    ),
-                    rx.cond(
-                        order.status == "pending",
-                        rx.alert_dialog.root(
-                            rx.alert_dialog.trigger(
-                                rx.button(
-                                    "Cancel order",
-                                    variant="soft",
-                                    color_scheme="red",
-                                    disabled=AdminOrdersState.order_action_pending,
-                                )
-                            ),
-                            rx.alert_dialog.content(
-                                rx.alert_dialog.title("Cancel this pending order?"),
-                                rx.alert_dialog.description(
-                                    "All saved item quantities will be returned to inventory in the same transaction. This cannot be undone."
-                                ),
+                        rx.cond(
+                            order.status == "pending",
+                            rx.vstack(
+                                rx.text("Decision required", weight="medium"),
                                 rx.hstack(
-                                    rx.alert_dialog.cancel(
-                                        rx.button("Keep order", variant="soft")
+                                    rx.button(
+                                        "Accept order",
+                                        on_click=AdminOrdersState.accept_order(
+                                            order.order_id
+                                        ),
+                                        disabled=AdminOrdersState.order_action_pending,
                                     ),
-                                    rx.alert_dialog.action(
-                                        rx.button(
-                                            "Confirm cancellation",
-                                            on_click=AdminOrdersState.cancel_pending_order(
-                                                order.order_id
+                                    rx.alert_dialog.root(
+                                        rx.alert_dialog.trigger(
+                                            rx.button(
+                                                "Reject order",
+                                                variant="soft",
+                                                color_scheme="red",
+                                                disabled=AdminOrdersState.order_action_pending,
+                                            )
+                                        ),
+                                        rx.alert_dialog.content(
+                                            rx.alert_dialog.title("Reject this order?"),
+                                            rx.alert_dialog.description(
+                                                "The user will be notified, and all reserved item quantities will be returned to inventory. This cannot be undone."
                                             ),
-                                            color_scheme="red",
-                                            disabled=AdminOrdersState.order_action_pending,
-                                        )
+                                            rx.hstack(
+                                                rx.alert_dialog.cancel(
+                                                    rx.button("Keep order", variant="soft")
+                                                ),
+                                                rx.alert_dialog.action(
+                                                    rx.button(
+                                                        "Confirm rejection",
+                                                        on_click=AdminOrdersState.reject_pending_order(
+                                                            order.order_id
+                                                        ),
+                                                        color_scheme="red",
+                                                        disabled=AdminOrdersState.order_action_pending,
+                                                    )
+                                                ),
+                                                justify="end",
+                                                spacing="3",
+                                            ),
+                                            max_width="30rem",
+                                            class_name="app-dialog-content",
+                                        ),
                                     ),
-                                    justify="end",
-                                    spacing="3",
+                                    spacing="2",
+                                    wrap="wrap",
                                 ),
-                                max_width="30rem",
-                                class_name="app-dialog-content",
+                                align="start",
+                                spacing="2",
+                            ),
+                            rx.vstack(
+                                rx.text(
+                                    rx.cond(
+                                        order.status == "processing",
+                                        "Accepted — waiting for the user to confirm receipt.",
+                                        "The user confirmed receipt of this order.",
+                                    ),
+                                    color="gray",
+                                    size="2",
+                                ),
+                                align="start",
+                                spacing="2",
                             ),
                         ),
-                        rx.fragment(),
                     ),
                     align="start",
                     spacing="1",
@@ -210,6 +227,85 @@ def _admin_order_card(order: AdminOrderView) -> rx.Component:
             width="100%",
         ),
         width="100%",
+    )
+
+
+def _admin_order_row(order: AdminOrderView) -> rx.Component:
+    """Show the customer and order summary while keeping the list compact."""
+    return rx.card(
+        rx.hstack(
+            rx.vstack(
+                rx.text(order.customer_username, weight="bold"),
+                rx.cond(
+                    order.customer_email != "",
+                    rx.text(order.customer_email, color="gray", size="2"),
+                    rx.fragment(),
+                ),
+                rx.text(
+                    order.order_number,
+                    " · ",
+                    order.created_at_display,
+                    color="gray",
+                    size="2",
+                ),
+                align="start",
+                spacing="1",
+                min_width="0",
+                flex="1",
+            ),
+            rx.cond(
+                order.return_status != "",
+                rx.badge(
+                    rx.cond(
+                        order.return_status == "returned",
+                        "Returned",
+                        rx.cond(
+                            order.return_status == "partially_returned",
+                            "Partially returned",
+                            "Return approved",
+                        ),
+                    ),
+                    color_scheme=rx.cond(
+                        order.return_status == "returned",
+                        "green",
+                        "purple",
+                    ),
+                    variant="soft",
+                ),
+                rx.fragment(),
+            ),
+            rx.badge(
+                rx.cond(order.is_rejected, "Rejected", order.status.title()),
+                color_scheme=rx.cond(
+                    order.status == "cancelled",
+                    "red",
+                    rx.cond(order.status == "completed", "green", "blue"),
+                ),
+                variant="soft",
+            ),
+            rx.text(order.total_display, weight="bold"),
+            rx.button(
+                "View",
+                on_click=AdminOrdersState.open_order_details(order.order_id),
+                variant="soft",
+                size="2",
+                aria_label=f"View order {order.order_number} for {order.customer_username}",
+            ),
+            align="center",
+            width="100%",
+            wrap="wrap",
+            spacing="3",
+        ),
+        width="100%",
+        class_name="admin-order-row",
+    )
+
+
+def _selected_admin_order_detail(order: AdminOrderView) -> rx.Component:
+    return rx.cond(
+        AdminOrdersState.selected_order_id == order.order_id,
+        _admin_order_details(order),
+        rx.fragment(),
     )
 
 
@@ -228,7 +324,7 @@ def _return_receipt_history_item(
     )
 
 
-def _admin_return_request_card(request: AdminReturnRequestView) -> rx.Component:
+def _admin_return_request_details(request: AdminReturnRequestView) -> rx.Component:
     return rx.card(
         rx.vstack(
             rx.vstack(
@@ -369,17 +465,6 @@ def _admin_return_request_card(request: AdminReturnRequestView) -> rx.Component:
                 rx.fragment(),
             ),
             rx.cond(
-                request.status == "pending",
-                rx.button(
-                    "Review request",
-                    on_click=AdminOrdersState.open_return_request_review(
-                        request.request_id
-                    ),
-                    variant="soft",
-                ),
-                rx.fragment(),
-            ),
-            rx.cond(
                 (request.status == "approved") & ~request.return_complete,
                 rx.button(
                     rx.cond(
@@ -398,6 +483,58 @@ def _admin_return_request_card(request: AdminReturnRequestView) -> rx.Component:
             width="100%",
         ),
         width="100%",
+    )
+
+
+def _admin_return_request_row(request: AdminReturnRequestView) -> rx.Component:
+    """Show only the customer and request identifiers in the growing request list."""
+    return rx.card(
+        rx.hstack(
+            rx.vstack(
+                rx.text(request.customer_username, weight="bold"),
+                rx.cond(
+                    request.customer_email != "",
+                    rx.text(request.customer_email, color="gray", size="2"),
+                    rx.fragment(),
+                ),
+                rx.text(
+                    "Order ",
+                    request.order_number,
+                    " · Requested ",
+                    request.requested_at_display,
+                    color="gray",
+                    size="2",
+                ),
+                align="start",
+                spacing="1",
+                min_width="0",
+                flex="1",
+            ),
+            rx.badge(
+                request.status.title(),
+                color_scheme=rx.cond(
+                    request.status == "approved",
+                    "green",
+                    rx.cond(request.status == "rejected", "red", "orange"),
+                ),
+                variant="soft",
+            ),
+            rx.button(
+                "View",
+                on_click=AdminOrdersState.open_return_request_review(
+                    request.request_id
+                ),
+                variant="soft",
+                size="2",
+                aria_label=f"View return/refund request for {request.customer_username}",
+            ),
+            align="center",
+            width="100%",
+            wrap="wrap",
+            spacing="3",
+        ),
+        width="100%",
+        class_name="return-request-row",
     )
 
 
@@ -576,6 +713,24 @@ def _return_request_review_form() -> rx.Component:
     )
 
 
+def _selected_return_request_detail(request: AdminReturnRequestView) -> rx.Component:
+    return rx.cond(
+        AdminOrdersState.selected_return_request_id == request.request_id,
+        rx.vstack(
+            _admin_return_request_details(request),
+            rx.cond(
+                request.status == "pending",
+                _return_request_review_form(),
+                rx.fragment(),
+            ),
+            width="100%",
+            align="stretch",
+            spacing="3",
+        ),
+        rx.fragment(),
+    )
+
+
 def _admin_section_button(label: str, section: str) -> rx.Component:
     return rx.button(
         label,
@@ -631,16 +786,6 @@ def admin_orders_page() -> rx.Component:
                             | AdminOrdersState.order_action_pending
                         ),
                     ),
-                    rx.button(
-                        rx.cond(AdminOrdersState.is_loading_orders, "Refreshing…", "Refresh now"),
-                        on_click=AdminOrdersState.refresh_orders,
-                        variant="soft",
-                        disabled=(
-                            AdminOrdersState.is_loading_orders
-                            | AdminOrdersState.order_action_pending
-                            | AdminOrdersState.return_review_pending
-                        ),
-                    ),
                     width="100%",
                     wrap="wrap",
                 ),
@@ -653,13 +798,9 @@ def admin_orders_page() -> rx.Component:
                 rx.fragment(),
             ),
             rx.cond(
-                AdminOrdersState.is_loading_orders,
-                rx.center(
-                    rx.spinner(),
-                    min_height="15rem",
-                    width="100%",
-                    class_name="app-loading-state",
-                ),
+                AdminOrdersState.is_loading_orders
+                | (AuthState.pending_navigation == "orders"),
+                content_loading_state("Loading orders…"),
                 rx.cond(
                     AdminOrdersState.order_projection.error != "",
                     rx.center(
@@ -708,6 +849,7 @@ def admin_orders_page() -> rx.Component:
                                         rx.select.item("Processing", value="processing"),
                                         rx.select.item("Completed", value="completed"),
                                         rx.select.item("Cancelled", value="cancelled"),
+                                        rx.select.item("Rejected", value="rejected"),
                                         rx.select.item("Returned", value="returned"),
                                     ),
                                     value=AdminOrdersState.order_status_filter,
@@ -800,7 +942,7 @@ def admin_orders_page() -> rx.Component:
                                 rx.vstack(
                                     rx.foreach(
                                         AdminOrdersState.order_projection.orders,
-                                        _admin_order_card,
+                                        _admin_order_row,
                                     ),
                                     rx.cond(
                                         AdminOrdersState.order_projection.page_count > 1,
@@ -834,6 +976,38 @@ def admin_orders_page() -> rx.Component:
                                         ),
                                         rx.fragment(),
                                     ),
+                                    rx.dialog.root(
+                                        rx.dialog.content(
+                                            rx.hstack(
+                                                rx.dialog.title("Order details"),
+                                                rx.spacer(),
+                                                rx.dialog.close(
+                                                    rx.button(
+                                                        "Close",
+                                                        variant="ghost",
+                                                    )
+                                                ),
+                                                width="100%",
+                                                align="center",
+                                            ),
+                                            rx.dialog.description(
+                                                "Customer, item, total, status history, and order actions."
+                                            ),
+                                            rx.foreach(
+                                                AdminOrdersState.order_projection.orders,
+                                                _selected_admin_order_detail,
+                                            ),
+                                            max_width="56rem",
+                                            width="calc(100vw - 2rem)",
+                                            max_height="90vh",
+                                            overflow_y="auto",
+                                            class_name="app-dialog-content",
+                                        ),
+                                        open=(
+                                            AdminOrdersState.selected_order_id != None
+                                        ),
+                                        on_open_change=AdminOrdersState.set_order_detail_dialog_open,
+                                    ),
                                     width="100%",
                                     max_width="48rem",
                                     align="stretch",
@@ -844,11 +1018,6 @@ def admin_orders_page() -> rx.Component:
                                 rx.cond(
                                     AdminOrdersState.selected_receipt_request_id != None,
                                     _return_receipt_form(),
-                                    rx.fragment(),
-                                ),
-                                rx.cond(
-                                    AdminOrdersState.selected_return_request_id != None,
-                                    _return_request_review_form(),
                                     rx.fragment(),
                                 ),
                                 rx.cond(
@@ -874,13 +1043,48 @@ def admin_orders_page() -> rx.Component:
                                     rx.vstack(
                                         rx.foreach(
                                             AdminOrdersState.order_projection.return_requests,
-                                            _admin_return_request_card,
+                                            _admin_return_request_row,
                                         ),
                                         width="100%",
                                         max_width="48rem",
                                         align="stretch",
                                         spacing="4",
                                     ),
+                                ),
+                                rx.dialog.root(
+                                    rx.dialog.content(
+                                        rx.hstack(
+                                            rx.dialog.title(
+                                                "Return/refund request details"
+                                            ),
+                                            rx.spacer(),
+                                            rx.dialog.close(
+                                                rx.button(
+                                                    "Close",
+                                                    variant="ghost",
+                                                )
+                                            ),
+                                            width="100%",
+                                            align="center",
+                                        ),
+                                        rx.dialog.description(
+                                            "Review the customer, order, request reason, and return history."
+                                        ),
+                                        rx.foreach(
+                                            AdminOrdersState.order_projection.return_requests,
+                                            _selected_return_request_detail,
+                                        ),
+                                        max_width="52rem",
+                                        width="calc(100vw - 2rem)",
+                                        max_height="90vh",
+                                        overflow_y="auto",
+                                        class_name="app-dialog-content",
+                                    ),
+                                    open=(
+                                        AdminOrdersState.selected_return_request_id
+                                        != None
+                                    ),
+                                    on_open_change=AdminOrdersState.set_return_request_dialog_open,
                                 ),
                                 width="100%",
                                 align="stretch",
@@ -911,11 +1115,7 @@ def admin_orders_page() -> rx.Component:
         loading_shell("Checking Admin access…"),
         rx.cond(
             AuthState.auth_status == "admin",
-            rx.cond(
-                AdminOrdersState.orders_ready,
-                private_page,
-                loading_shell("Connecting to Admin updates…"),
-            ),
+            private_page,
             rx.center(rx.text("Access denied. Redirecting…"), min_height="100vh"),
         ),
     )

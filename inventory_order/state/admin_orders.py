@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
@@ -52,6 +54,7 @@ from inventory_order.state.sync import OrderInventorySyncState
 
 
 ADMIN_ORDER_PAGE_SIZE = 20
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +67,7 @@ class AdminOrderView:
     customer_email: str
     status: str
     return_status: str
+    is_rejected: bool
     cancelled_by_display: str
     total_display: str
     created_at_display: str
@@ -134,6 +138,7 @@ class AdminOrdersState(AuthState):
 
     is_loading_orders: bool = False
     orders_ready: bool = False
+    orders_revision: int = 0
     orders_error: str = ""
     order_action_pending: bool = False
     is_exporting: bool = False
@@ -141,6 +146,7 @@ class AdminOrdersState(AuthState):
     order_status_filter: str = "all"
     order_search_query: str = ""
     order_page: int = 1
+    selected_order_id: int | None = None
     selected_return_request_id: int | None = None
     selected_receipt_request_id: int | None = None
     receipt_order_number: str = ""
@@ -165,6 +171,7 @@ class AdminOrdersState(AuthState):
             "processing",
             "completed",
             "cancelled",
+            "rejected",
             "returned",
         }
         self.order_status_filter = (
@@ -284,9 +291,22 @@ class AdminOrdersState(AuthState):
         """Switch between the order list and return/refund queue."""
         if section in {"orders", "return_requests"}:
             self.active_section = section
+            if section != "orders":
+                self.selected_order_id = None
+
+    def open_order_details(self, order_id: int) -> None:
+        """Open the selected order's detail modal from the compact list."""
+        if isinstance(order_id, bool) or not isinstance(order_id, int) or order_id < 1:
+            return
+        self.selected_order_id = order_id
+
+    def set_order_detail_dialog_open(self, is_open: bool) -> None:
+        """Clear the selected order when its controlled detail modal closes."""
+        if not is_open:
+            self.selected_order_id = None
 
     def open_return_request_review(self, request_id: int) -> None:
-        """Select a request for review; the persisted record is checked on submit."""
+        """Open the selected request details; the decision is checked on submit."""
         if isinstance(request_id, bool) or not isinstance(request_id, int) or request_id < 1:
             return
         self.selected_return_request_id = request_id
@@ -302,6 +322,11 @@ class AdminOrdersState(AuthState):
             return
         self.selected_return_request_id = None
         self.return_review_note = ""
+
+    def set_return_request_dialog_open(self, is_open: bool) -> None:
+        """Keep the selected request in sync with the controlled detail dialog."""
+        if not is_open:
+            self.close_return_request_review()
 
     async def open_return_receipt_form(self, request_id: int) -> EventSpec | None:
         """Load the still-unreceived order quantities for an approved request."""
@@ -478,12 +503,35 @@ class AdminOrdersState(AuthState):
 
     @rx.var
     async def order_projection(self) -> AdminOrdersProjection:
+        """Requery private orders with a timeout and a visible failure state."""
+        try:
+            return await asyncio.wait_for(
+                self._build_order_projection(),
+                timeout=12,
+            )
+        except TimeoutError:
+            logger.exception("Admin order projection timed out.")
+            return AdminOrdersProjection(
+                orders=[],
+                return_requests=[],
+                error="Orders are taking too long to load. Select Retry to try again.",
+            )
+        except Exception:
+            logger.exception("Admin order projection failed unexpectedly.")
+            return AdminOrdersProjection(
+                orders=[],
+                return_requests=[],
+                error="Orders could not be loaded. Select Retry to try again.",
+            )
+
+    async def _build_order_projection(self) -> AdminOrdersProjection:
         """Requery private order data on a push invalidation from any client."""
         try:
             shared_state = await self.get_state(OrderInventorySyncState)
             # Reading this value makes the cached async computed var depend on
             # the SharedState signal while the returned rows remain private.
             _revision = shared_state.revision
+            _local_revision = self.orders_revision
             async with SessionFactory.begin() as session:
                 await require_role(
                     session,
@@ -574,6 +622,9 @@ class AdminOrdersState(AuthState):
                         customer_email=order.customer_email or "",
                         status=order.status,
                         return_status=return_status_by_order.get(order.order_id, ""),
+                        is_rejected=(
+                            order.is_cancelled and order.cancelled_by_role == "admin"
+                        ),
                         cancelled_by_display=(
                             f"{order.cancelled_by_username_snapshot} ({order.cancelled_by_role}) · "
                             f"{_format_timestamp(order.cancelled_at)}"
@@ -608,17 +659,18 @@ class AdminOrdersState(AuthState):
             return AdminOrdersProjection(
                 orders=[],
                 return_requests=[],
-                error="Orders could not be loaded. Try Refresh in a moment.",
+                error="Orders could not be loaded. Select Retry to try again.",
             )
 
     async def load_orders(self) -> EventSpec | None:
-        """Guard the page and link only an authorized Admin browser client."""
+        """Load local order data without waiting for an optional live update feed."""
         if self.order_status_filter not in {
             "all",
             "pending",
             "processing",
             "completed",
             "cancelled",
+            "rejected",
             "returned",
         }:
             self.order_status_filter = "all"
@@ -634,30 +686,40 @@ class AdminOrdersState(AuthState):
         self.orders_ready = False
         self.orders_error = ""
         try:
-            principal, redirect_to = await self._require_current_role("admin")
-        except SQLAlchemyError:
+            principal, redirect_to = await asyncio.wait_for(
+                self._require_current_role("admin"),
+                timeout=10,
+            )
+        except TimeoutError:
+            logger.exception("Admin order access check timed out.")
             principal, redirect_to = None, "/login"
+            self.auth_status = "anonymous"
+            self.username = ""
+        except SQLAlchemyError:
+            logger.exception("Admin order access check failed.")
+            principal, redirect_to = None, "/login"
+            self.auth_status = "anonymous"
+            self.username = ""
+        except Exception:
+            logger.exception("Admin order initialization failed unexpectedly.")
+            principal, redirect_to = None, "/login"
+            self.auth_status = "anonymous"
+            self.username = ""
+        finally:
+            self.is_loading_orders = False
+
         if principal is None:
             self.orders_ready = False
-            self.is_loading_orders = False
+            self.pending_navigation = ""
             return rx.redirect(redirect_to or "/login")
 
-        try:
-            shared_state = await self.get_state(OrderInventorySyncState)
-            linked = await shared_state._link_admin_client()
-        except Exception:
-            linked = False
-        if not linked:
-            self.orders_ready = False
-            self.is_loading_orders = False
-            return rx.redirect("/login")
-
+        self.orders_revision += 1
         self.orders_ready = True
-        self.is_loading_orders = False
+        self.pending_navigation = ""
         return None
 
     async def refresh_orders(self) -> EventSpec | None:
-        """Role-checked manual recovery action; normal updates arrive by push."""
+        """Reload local order data; live push updates are an optional enhancement."""
         return await self.load_orders()
 
     async def export_orders_csv(self) -> EventSpec | None:
@@ -736,23 +798,39 @@ class AdminOrdersState(AuthState):
             self.order_action_pending = False
             return rx.toast.error(self.orders_error)
         self.order_action_pending = False
+        self.orders_revision += 1
+        accepted = status.strip().casefold() == "processing"
 
         try:
             shared_state = await self.get_state(OrderInventorySyncState)
             if not await shared_state._publish_admin_change():
-                self.orders_error = "Status was saved, but the live update signal failed."
+                self.orders_error = (
+                    "Status and user notification were saved. Refresh the user's order page "
+                    "if the status has not appeared yet."
+                )
                 return rx.toast.warning(self.orders_error)
         except Exception:
-            self.orders_error = "Status was saved, but the live update signal failed."
+            self.orders_error = (
+                "Status and user notification were saved. Refresh the user's order page "
+                "if the status has not appeared yet."
+            )
             return rx.toast.warning(self.orders_error)
 
         self.orders_error = ""
-        return rx.toast.success(f"{order_number} status updated.")
+        return rx.toast.success(
+            f"{order_number} accepted. The user has been notified."
+            if accepted
+            else f"{order_number} status updated. The user has been notified."
+        )
 
-    async def cancel_pending_order(self, order_id: int) -> EventSpec | None:
-        """Cancel a pending order as Admin, restoring stock in the same commit."""
+    async def accept_order(self, order_id: int) -> EventSpec | None:
+        """Accept a pending order and start processing it."""
+        return await self.change_order_status(order_id, "processing")
+
+    async def reject_pending_order(self, order_id: int) -> EventSpec | None:
+        """Reject a pending order and return its reserved stock atomically."""
         if isinstance(order_id, bool) or not isinstance(order_id, int) or order_id < 1:
-            return rx.toast.error("That order could not be cancelled.")
+            return rx.toast.error("That order could not be rejected.")
         if self.order_action_pending:
             return rx.toast.warning("An order action is already being processed.")
 
@@ -788,6 +866,7 @@ class AdminOrdersState(AuthState):
         finally:
             self.order_action_pending = False
 
+        self.orders_revision += 1
         try:
             shared_state = await self.get_state(OrderInventorySyncState)
             published = await shared_state._publish_admin_change()
@@ -795,12 +874,15 @@ class AdminOrdersState(AuthState):
             published = False
         if not published:
             self.orders_error = (
-                f"{order_number} was cancelled and stock was returned, but the live update signal failed."
+                f"{order_number} was rejected and stock was returned. The user's notification "
+                "is saved; refresh the order page if it has not appeared yet."
             )
             return rx.toast.warning(self.orders_error)
 
         self.orders_error = ""
-        return rx.toast.success(f"{order_number} cancelled. Stock was returned to inventory.")
+        return rx.toast.success(
+            f"{order_number} rejected. Stock was returned and the user was notified."
+        )
 
     async def review_return_request(self, decision: str) -> EventSpec | None:
         """Approve/reject a pending request after verifying the Admin session."""
@@ -874,4 +956,5 @@ class AdminOrdersState(AuthState):
         self.order_status_filter = "all"
         self.order_search_query = ""
         self.order_page = 1
+        self.selected_order_id = None
         return await self._logout()

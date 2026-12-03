@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import reflex as rx
 
+from inventory_order.components.server_connection import server_connection_overlay
+
 # Import the model base and tables when Reflex scans the app for migrations.
 from inventory_order.models import (  # noqa: F401
     AuthSession,
@@ -49,19 +51,23 @@ app = rx.App(
         rx.el.meta(
             name="viewport",
             content="width=device-width, initial-scale=1, viewport-fit=cover",
-        )
+        ),
+        rx.el.link(rel="icon", type="image/svg+xml", href="/favicon.svg"),
     ],
+)
+app.app_wraps[(5, "Overlay")] = (
+    lambda stateful: server_connection_overlay() if stateful else None
 )
 app.add_page(
     login_page,
     route="/login",
-    title="Sign in | GrocerFlow",
+    title="GrocerFlow | Sign in",
     on_load=AuthState.redirect_if_authenticated,
 )
 app.add_page(
     register_page,
     route="/register",
-    title="Create account | GrocerFlow",
+    title="GrocerFlow | Create account",
     on_load=AuthState.redirect_if_authenticated,
 )
 app.add_page(
@@ -73,42 +79,42 @@ app.add_page(
 app.add_page(
     admin_home_page,
     route="/admin",
-    title="Admin | GrocerFlow",
+    title="GrocerFlow | Admin",
     on_load=SalesDashboardState.load_dashboard,
 )
 app.add_page(
     inventory_page,
     route="/admin/inventory",
-    title="Inventory | GrocerFlow",
+    title="GrocerFlow | Inventory",
     on_load=InventoryState.load_inventory,
 )
 app.add_page(
     stock_history_page,
     route="/admin/stock-history",
-    title="Stock history | GrocerFlow",
+    title="GrocerFlow | Stock history",
     on_load=StockHistoryState.load_history,
 )
 app.add_page(
     admin_orders_page,
     route="/admin/orders",
-    title="Orders | GrocerFlow",
+    title="GrocerFlow | Orders",
     on_load=AdminOrdersState.load_orders,
 )
 app.add_page(
     shop_page,
     route="/user",
-    title="Shop | GrocerFlow",
+    title="GrocerFlow | Shop",
     on_load=ShopState.load_shop,
 )
 app.add_page(
     order_history_page,
     route="/user/orders",
-    title="My orders | GrocerFlow",
+    title="GrocerFlow | My orders",
     on_load=UserOrdersState.load_orders,
 )
 app.add_page(
     user_private_view_page,
     route="/user/account",
-    title="My account | GrocerFlow",
+    title="GrocerFlow | My account",
     on_load=UserHomeState.load_user_home,
 )

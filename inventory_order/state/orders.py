@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, replace
 
 import reflex as rx
@@ -18,11 +19,13 @@ from inventory_order.services.authentication import (
 )
 from inventory_order.services.catalog import format_price
 from inventory_order.services.orders import (
+    InvalidOrderStatusError,
     OrderCancellationError,
     OrderNotCancellableError,
     OrderNotFoundError,
     cancel_order as cancel_order_service,
     list_user_orders,
+    mark_order_received as mark_order_received_service,
 )
 from inventory_order.services.order_returns import (
     ReturnRequestError,
@@ -62,6 +65,7 @@ class UserOrdersState(AuthState):
     orders_error: str = ""
     orders_owner_username: str = ""
     print_order_id: int | None = None
+    selected_order_id: int | None = None
     order_filter: str = "in_progress"
     return_request_order_id: int | None = None
     return_request_order_number: str = ""
@@ -72,15 +76,23 @@ class UserOrdersState(AuthState):
     def filtered_orders(self) -> list[OrderHistoryView]:
         """Filter this user's already-authorized order projection for the page tabs."""
         if self.order_filter == "completed":
-            return [order for order in self.orders if order.status == "completed"]
+            return [
+                order
+                for order in self.orders
+                if order.status == "completed"
+                and order.return_request_status != "approved"
+            ]
         if self.order_filter == "return_refund":
             return [
                 order
                 for order in self.orders
-                if order.return_request_status != ""
+                if order.status == "completed"
+                and order.return_request_status == "approved"
             ]
         if self.order_filter == "cancelled":
             return [order for order in self.orders if order.status == "cancelled"]
+        if self.order_filter == "rejected":
+            return [order for order in self.orders if order.status == "rejected"]
         return [
             order
             for order in self.orders
@@ -91,19 +103,41 @@ class UserOrdersState(AuthState):
     def order_filter_empty_message(self) -> str:
         """Explain why the currently selected order-history section is empty."""
         if self.order_filter == "completed":
-            return "No completed orders yet."
+            return "Orders stay here until a return/refund request is approved."
         if self.order_filter == "return_refund":
-            return "No returns or refunds yet."
+            return "Approved return/refund requests appear here."
         if self.order_filter == "cancelled":
             return "No cancelled orders."
+        if self.order_filter == "rejected":
+            return "No rejected orders."
         if not self.orders:
             return "Orders you place will appear here."
         return "No orders are currently in progress."
 
     def set_order_filter(self, category: str) -> None:
         """Select a supported order-history section."""
-        if category in {"in_progress", "completed", "return_refund", "cancelled"}:
+        if category in {
+            "in_progress",
+            "completed",
+            "return_refund",
+            "cancelled",
+            "rejected",
+        }:
             self.order_filter = category
+            self.selected_order_id = None
+
+    def open_order_details(self, order_id: int) -> None:
+        """Open the selected order's details from the compact list."""
+        if isinstance(order_id, bool) or not isinstance(order_id, int) or order_id < 1:
+            return
+        if not any(order.order_id == order_id for order in self.filtered_orders):
+            return
+        self.selected_order_id = order_id
+
+    def set_order_detail_dialog_open(self, is_open: bool) -> None:
+        """Clear the selected order when its controlled detail modal closes."""
+        if not is_open:
+            self.selected_order_id = None
 
     def set_return_request_reason(self, reason: str) -> None:
         """Keep the User's draft within the server-validated request limit."""
@@ -116,6 +150,7 @@ class UserOrdersState(AuthState):
         order = next((item for item in self.orders if item.order_id == order_id), None)
         if order is None or order.status != "completed" or order.return_request_status:
             return
+        self.selected_order_id = None
         self.return_request_order_id = order_id
         self.return_request_order_number = order.order_number
         self.return_request_reason = ""
@@ -182,7 +217,8 @@ class UserOrdersState(AuthState):
         self.return_request_order_id = None
         self.return_request_order_number = ""
         self.return_request_reason = ""
-        self.order_filter = "return_refund"
+        self.order_filter = "completed"
+        self.selected_order_id = None
 
         try:
             shared_state = await self.get_state(OrderInventorySyncState)
@@ -191,16 +227,19 @@ class UserOrdersState(AuthState):
             published = False
         if not published:
             return rx.toast.warning(
-                "Request saved. Admin live updates failed; the request remains in your order history."
+                "Request saved. It stays under Completed until approved. "
+                "Admin live updates failed."
             )
         return rx.toast.success(
-            "Return/refund request submitted. No payment or stock change was processed."
+            "Request submitted. It will move to Return/Refund after Admin approval. "
+            "No payment or stock change was processed."
         )
 
     async def load_orders(self) -> EventSpec | None:
         self.orders = []
         self.orders_owner_username = ""
         self.print_order_id = None
+        self.selected_order_id = None
         self.return_request_order_id = None
         self.return_request_order_number = ""
         self.return_request_reason = ""
@@ -219,7 +258,14 @@ class UserOrdersState(AuthState):
             self.pending_navigation = ""
             return rx.redirect(redirect_to or "/login")
 
-        await self._link_user_notification_feed()
+        try:
+            await asyncio.wait_for(
+                self._link_user_notification_feed(),
+                timeout=0.25,
+            )
+        except (TimeoutError, Exception):
+            # The notification feed is optional; order history loads from SQLite.
+            pass
 
         self.is_loading_orders = True
         self.orders_error = ""
@@ -288,6 +334,10 @@ class UserOrdersState(AuthState):
             self.pending_navigation = ""
         return None
 
+    async def refresh_orders(self) -> EventSpec | None:
+        """Refresh order status and saved line details from the local database."""
+        return await self.load_orders()
+
     async def print_receipt(self, order_id: int) -> EventSpec | None:
         """Print one receipt only after confirming the persisted User owns it."""
         if isinstance(order_id, bool) or not isinstance(order_id, int) or order_id < 1:
@@ -322,6 +372,82 @@ class UserOrdersState(AuthState):
             return rx.toast.error("That receipt is unavailable.")
         self.print_order_id = order_id
         return rx.call_script("setTimeout(() => window.print(), 150)")
+
+    async def confirm_order_received(self, order_id: int) -> EventSpec | None:
+        """Let the authenticated order owner complete an accepted order."""
+        if isinstance(order_id, bool) or not isinstance(order_id, int) or order_id < 1:
+            return rx.toast.error("That order could not be marked received.")
+        if self.order_action_pending:
+            return rx.toast.warning("An order action is already being processed.")
+
+        self.order_action_pending = True
+        try:
+            async with SessionFactory.begin() as session:
+                principal = await require_role(
+                    session,
+                    client_token=self.router.session.client_token,
+                    role="user",
+                )
+                order, newly_completed = await mark_order_received_service(
+                    session,
+                    order_id=order_id,
+                    owner_user_id=principal.user_id,
+                    actor_user_id=principal.user_id,
+                    actor_username=principal.username,
+                    actor_role=principal.role,
+                )
+                order_number = order.order_number
+                completed_at = order.updated_at
+        except (AuthenticationRequired, AuthorizationDenied):
+            self.orders = []
+            self.orders_owner_username = ""
+            self.auth_status = "anonymous"
+            self.username = ""
+            return rx.redirect("/login")
+        except (InvalidOrderStatusError, OrderNotFoundError) as exc:
+            return rx.toast.error(str(exc))
+        except SQLAlchemyError:
+            return rx.toast.error(
+                "Order receipt could not be saved. Please try again."
+            )
+        finally:
+            self.order_action_pending = False
+
+        completed_event = OrderStatusHistoryView(
+            status_label="Completed",
+            changed_at_display=completed_at.strftime("%b %d, %Y %I:%M:%S %p UTC"),
+            changed_by_display=f"{principal.username} (User)",
+        )
+        self.orders = [
+            replace(
+                order_view,
+                status="completed",
+                status_history=(
+                    [*order_view.status_history, completed_event]
+                    if newly_completed
+                    else order_view.status_history
+                ),
+            )
+            if order_view.order_id == order_id
+            else order_view
+            for order_view in self.orders
+        ]
+        self.order_filter = "completed"
+        self.selected_order_id = None
+
+        try:
+            shared_state = await self.get_state(OrderInventorySyncState)
+            published = await shared_state._publish_user_order_change(order_id=order_id)
+        except Exception:
+            published = False
+        if not published:
+            return rx.toast.warning(
+                f"{order_number} is completed and now appears under Completed. "
+                "The Admin live view may need a refresh."
+            )
+        return rx.toast.success(
+            f"{order_number} marked received. It is now under Completed."
+        )
 
     async def cancel_pending_order(self, order_id: int) -> EventSpec | None:
         """Cancel only this User's pending order and restore stock atomically."""
@@ -367,6 +493,7 @@ class UserOrdersState(AuthState):
             for order in self.orders
         ]
         self.order_filter = "cancelled"
+        self.selected_order_id = None
         try:
             shared_state = await self.get_state(OrderInventorySyncState)
             published = await shared_state._publish_user_order_change(order_id=order_id)
@@ -383,6 +510,7 @@ class UserOrdersState(AuthState):
         self.orders = []
         self.orders_owner_username = ""
         self.print_order_id = None
+        self.selected_order_id = None
         self.order_action_pending = False
         self.order_filter = "in_progress"
         self.return_request_order_id = None

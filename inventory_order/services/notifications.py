@@ -53,7 +53,10 @@ async def notify_user_order_status(
     status: str,
 ) -> None:
     """Record an order status update for the customer who owns that order."""
-    readable_status = status.replace("_", " ").title()
+    readable_status = {
+        "processing": "Accepted",
+        "rejected": "Rejected",
+    }.get(status, status.replace("_", " ").title())
     session.add(
         Notification(
             recipient_user_id=order.user_id,

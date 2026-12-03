@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import reflex as rx
 
-from inventory_order.components.layout import app_header, app_toast_provider, loading_shell
+from inventory_order.components.layout import (
+    app_header,
+    app_toast_provider,
+    content_loading_state,
+    loading_shell,
+)
+from inventory_order.state.auth import AuthState
 from inventory_order.state.stock_history import (
     HISTORY_PAGE_SIZE,
     StockHistoryState,
@@ -122,18 +128,9 @@ def stock_history_page() -> rx.Component:
                 width="100%",
             ),
             rx.cond(
-                StockHistoryState.is_loading_history,
-                rx.center(
-                    rx.vstack(
-                        rx.spinner(),
-                        rx.text("Loading stock history…", color="gray"),
-                        align="center",
-                        spacing="3",
-                    ),
-                    min_height="18rem",
-                    width="100%",
-                    class_name="app-loading-state",
-                ),
+                StockHistoryState.is_loading_history
+                | (AuthState.pending_navigation == "stock-history"),
+                content_loading_state("Loading stock history…"),
                 rx.cond(
                     (StockHistoryState.history_projection.error_message != "")
                     | (StockHistoryState.history_projection.total_count == 0),

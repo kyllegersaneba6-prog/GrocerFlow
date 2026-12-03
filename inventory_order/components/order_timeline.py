@@ -15,7 +15,8 @@ def _status_event_row(event: OrderStatusHistoryView) -> rx.Component:
                 event.status_label == "Completed",
                 "green",
                 rx.cond(
-                    event.status_label == "Cancelled",
+                    (event.status_label == "Cancelled")
+                    | (event.status_label == "Rejected"),
                     "red",
                     rx.cond(event.status_label == "Pending", "orange", "blue"),
                 ),

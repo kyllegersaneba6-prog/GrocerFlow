@@ -81,7 +81,7 @@ class StockHistoryState(AuthState):
             movement_label=(
                 "Order return"
                 if movement.movement_type == "adjustment"
-                and movement.reason.startswith("Cancelled order ")
+                and movement.reason.startswith(("Cancelled order ", "Rejected order "))
                 else labels.get(movement.movement_type, "Stock change")
             ),
             quantity_delta=(
@@ -146,15 +146,8 @@ class StockHistoryState(AuthState):
             self.username = ""
             principal, redirect_to = None, "/login"
         if principal is None:
+            self.pending_navigation = ""
             return rx.redirect(redirect_to or "/login")
-
-        try:
-            shared_state = await self.get_state(OrderInventorySyncState)
-            if not await shared_state._link_admin_client():
-                return rx.redirect("/login")
-        except Exception:
-            self.history_error = "Live history updates could not be connected. Please reload."
-            return rx.toast.error(self.history_error)
 
         self.is_loading_history = True
         try:
@@ -174,6 +167,7 @@ class StockHistoryState(AuthState):
             return rx.toast.error(self.history_error)
         finally:
             self.is_loading_history = False
+            self.pending_navigation = ""
         return None
 
     async def set_search_query(self, value: str) -> EventSpec | None:

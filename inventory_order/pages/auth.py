@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import reflex as rx
 
-from inventory_order.components.layout import app_toast_provider
+from inventory_order.components.layout import app_logo, app_toast_provider
 from inventory_order.state.auth import AuthState
 
 
@@ -16,11 +16,9 @@ def login_page() -> rx.Component:
                 rx.form(
                     rx.vstack(
                         rx.center(
-                            rx.text("GF", weight="bold", color="white", size="4"),
-                            width="3rem",
+                            app_logo(size="3rem"),
+                            width="100%",
                             height="3rem",
-                            border_radius="1rem",
-                            background_color="var(--accent-9)",
                         ),
                         rx.vstack(
                             rx.heading("Welcome back", size="6"),
@@ -114,11 +112,9 @@ def register_page() -> rx.Component:
             rx.form(
                 rx.vstack(
                     rx.center(
-                        rx.text("GF", weight="bold", color="white", size="4"),
-                        width="3rem",
+                        app_logo(size="3rem"),
+                        width="100%",
                         height="3rem",
-                        border_radius="1rem",
-                        background_color="var(--accent-9)",
                     ),
                     rx.vstack(
                         rx.heading("Create your account", size="6"),

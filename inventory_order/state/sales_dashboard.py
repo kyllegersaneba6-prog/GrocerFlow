@@ -120,7 +120,7 @@ class SalesDashboardState(AuthState):
         )
 
     async def load_dashboard(self) -> EventSpec | None:
-        """Protect the Admin dashboard and subscribe it to order invalidations."""
+        """Protect the dashboard and load local totals without a live-feed dependency."""
         try:
             principal, redirect_to = await self._require_current_role("admin")
         except SQLAlchemyError:
@@ -128,18 +128,10 @@ class SalesDashboardState(AuthState):
             self.username = ""
             principal, redirect_to = None, "/login"
         if principal is None:
+            self.pending_navigation = ""
             return rx.redirect(redirect_to or "/login")
 
-        try:
-            shared_state = await self.get_state(OrderInventorySyncState)
-            if not await shared_state._link_admin_client():
-                return rx.redirect("/login")
-            self.dashboard_sync_warning = ""
-        except Exception:
-            self.dashboard_sync_warning = (
-                "Live updates could not be connected. The summary may not update automatically."
-            )
-            self.dashboard_revision += 1
-            return rx.toast.warning(self.dashboard_sync_warning, duration=5000)
+        self.dashboard_sync_warning = ""
         self.dashboard_revision += 1
+        self.pending_navigation = ""
         return None

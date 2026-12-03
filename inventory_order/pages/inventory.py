@@ -6,9 +6,15 @@ from typing import Any
 
 import reflex as rx
 
-from inventory_order.components.layout import app_header, app_toast_provider, loading_shell
+from inventory_order.components.layout import (
+    app_header,
+    app_toast_provider,
+    content_loading_state,
+    loading_shell,
+)
 from inventory_order.services.catalog import MAX_STORED_INTEGER
 from inventory_order.services.stock_history import STOCK_CHANGE_REASON_OPTIONS
+from inventory_order.state.auth import AuthState
 from inventory_order.state.inventory import InventoryRow, InventoryState
 
 _MAX_PRICE_PHP = (
@@ -714,18 +720,9 @@ def inventory_page() -> rx.Component:
                 align="center",
             ),
             rx.cond(
-                InventoryState.is_loading,
-                rx.center(
-                    rx.vstack(
-                        rx.spinner(),
-                        rx.text("Loading inventory…", color="gray"),
-                        align="center",
-                        spacing="3",
-                    ),
-                    min_height="18rem",
-                    width="100%",
-                    class_name="app-loading-state",
-                ),
+                InventoryState.is_loading
+                | (AuthState.pending_navigation == "inventory"),
+                content_loading_state("Loading inventory…"),
                 rx.cond(
                     InventoryState.live_filtered_products.length() == 0,
                     rx.center(

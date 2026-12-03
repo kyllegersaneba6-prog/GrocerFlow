@@ -1,4 +1,15 @@
 /* Small global accessibility and presentation layer for standard Reflex controls. */
+:root {
+  --gf-motion-quick: 140ms;
+  --gf-motion-standard: 180ms;
+  --gf-motion-enter: 260ms;
+  --gf-motion-exit: 140ms;
+  --gf-motion-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --gf-motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --gf-motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --gf-card-shadow-hover: 0 8px 22px rgb(15 23 42 / 8%);
+}
+
 html,
 body {
   min-height: 100%;
@@ -121,7 +132,7 @@ html.dark .form-label {
 }
 
 .rt-Spinner {
-  --spinner-animation-duration: 2s;
+  --spinner-animation-duration: 900ms;
 }
 
 @keyframes gf-page-enter {
@@ -184,13 +195,15 @@ html.dark .form-label {
 
 .app-page,
 .auth-page {
-  animation: gf-page-enter 240ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
+  animation: gf-page-enter var(--gf-motion-enter) var(--gf-motion-ease) backwards;
 }
 
 .app-page .rt-Card,
 .auth-card {
-  animation: gf-card-enter 280ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
-  transition: box-shadow 180ms ease, border-color 180ms ease, filter 180ms ease;
+  animation: gf-card-enter var(--gf-motion-enter) var(--gf-motion-ease) backwards;
+  transition: box-shadow var(--gf-motion-standard) ease,
+    border-color var(--gf-motion-standard) ease,
+    filter var(--gf-motion-standard) ease;
 }
 
 .app-page .rt-Card:nth-child(2) { animation-delay: 30ms; }
@@ -201,19 +214,21 @@ html.dark .form-label {
 .app-loading-state,
 .auth-loading-shell,
 .app-empty-state {
-  animation: gf-fade-up 200ms ease-out backwards;
+  animation: gf-fade-up var(--gf-motion-standard) var(--gf-motion-ease-out) backwards;
 }
 
 .app-header,
 .app-page [role="alert"],
 .auth-page [role="alert"] {
-  animation: gf-fade-in 180ms ease-out backwards;
+  animation: gf-fade-in var(--gf-motion-standard) var(--gf-motion-ease-out) backwards;
 }
 
 .app-page .rt-Badge,
 .app-header .rt-Badge,
 .auth-page .rt-Badge {
-  transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease;
+  transition: color var(--gf-motion-standard) ease,
+    background-color var(--gf-motion-standard) ease,
+    border-color var(--gf-motion-standard) ease;
 }
 
 .app-page button,
@@ -222,8 +237,19 @@ html.dark .form-label {
 .app-page [role="button"],
 .app-header [role="button"],
 .auth-page [role="button"] {
-  transition: transform 140ms ease, box-shadow 160ms ease, filter 160ms ease,
-    background-color 160ms ease, color 160ms ease;
+  transition: transform var(--gf-motion-quick) ease,
+    box-shadow var(--gf-motion-standard) ease,
+    filter var(--gf-motion-standard) ease,
+    background-color var(--gf-motion-standard) ease,
+    color var(--gf-motion-standard) ease;
+}
+
+.app-page a,
+.app-header a,
+.auth-page a {
+  transition: color var(--gf-motion-standard) ease,
+    text-decoration-color var(--gf-motion-standard) ease,
+    opacity var(--gf-motion-standard) ease;
 }
 
 .app-page button:active:not(:disabled),
@@ -238,9 +264,10 @@ html.dark .form-label {
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .app-page .rt-Card:hover,
   .catalog-card:hover,
-  .order-receipt-card:hover {
+  .order-receipt-card:hover,
+  .user-order-row:hover {
     filter: brightness(1.015);
-    box-shadow: 0 8px 22px rgb(15 23 42 / 8%);
+    box-shadow: var(--gf-card-shadow-hover);
   }
 
   .app-page button:not(:disabled):hover,
@@ -256,12 +283,22 @@ html.dark .form-label {
   .cart-row:hover {
     background-color: var(--gray-a2);
   }
+
+  .app-page .inventory-add-button:not(:disabled):hover {
+    transform: translateX(-50%) translateY(-1px);
+  }
+}
+
+.app-page .inventory-add-button:active:not(:disabled) {
+  transform: translateX(-50%) scale(0.98);
 }
 
 .app-nav-button,
 .app-logout-button {
-  transition: transform 140ms ease, box-shadow 160ms ease, background-color 160ms ease,
-    color 160ms ease !important;
+  transition: transform var(--gf-motion-quick) ease,
+    box-shadow var(--gf-motion-standard) ease,
+    background-color var(--gf-motion-standard) ease,
+    color var(--gf-motion-standard) ease !important;
 }
 
 .app-header .app-nav-button,
@@ -276,7 +313,9 @@ html.dark .form-label {
 .auth-page input,
 .auth-page textarea,
 .auth-page select {
-  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  transition: border-color var(--gf-motion-standard) ease,
+    box-shadow var(--gf-motion-standard) ease,
+    background-color var(--gf-motion-standard) ease;
 }
 
 .cart-dialog-content,
@@ -286,38 +325,76 @@ html.dark .form-label {
 
 .cart-dialog-content[data-state="open"],
 .app-dialog-content[data-state="open"] {
-  animation: gf-dialog-enter 180ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+  animation: gf-dialog-enter var(--gf-motion-standard) var(--gf-motion-ease) both;
 }
 
 .cart-dialog-content[data-state="closed"],
 .app-dialog-content[data-state="closed"] {
-  animation: gf-dialog-exit 130ms ease-in both;
+  animation: gf-dialog-exit var(--gf-motion-exit) var(--gf-motion-ease-in) both;
 }
 
 .app-dialog-overlay[data-state="open"],
 [data-state="open"][data-radix-dialog-overlay],
 [data-state="open"][data-radix-alert-dialog-overlay] {
-  animation: gf-fade-in 160ms ease-out both;
+  animation: gf-fade-in var(--gf-motion-standard) var(--gf-motion-ease-out) both;
 }
 
 .app-popover-content[data-state="open"] {
-  animation: gf-fade-up 150ms ease-out both;
+  animation: gf-fade-up var(--gf-motion-quick) var(--gf-motion-ease-out) both;
 }
 
 .catalog-card,
 .cart-row,
 .order-receipt-card,
+.user-order-row,
 .order-status-event {
-  transition: box-shadow 180ms ease, border-color 180ms ease, background-color 160ms ease;
+  transition: box-shadow var(--gf-motion-standard) ease,
+    border-color var(--gf-motion-standard) ease,
+    background-color var(--gf-motion-standard) ease;
 }
 
 .cart-row,
+.user-order-row,
 .order-status-event {
-  animation: gf-fade-up 180ms ease-out backwards;
+  animation: gf-fade-up var(--gf-motion-standard) var(--gf-motion-ease-out) backwards;
 }
 
 [data-sonner-toast] {
-  transition: transform 180ms ease, opacity 180ms ease, height 180ms ease !important;
+  transition: transform var(--gf-motion-standard) ease,
+    opacity var(--gf-motion-standard) ease,
+    height var(--gf-motion-standard) ease !important;
+}
+
+.server-off-indicator,
+.wifi-off-indicator {
+  position: fixed !important;
+  right: max(1.25rem, env(safe-area-inset-right));
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  z-index: 10000;
+  color: #f97066;
+  opacity: 0;
+  pointer-events: none;
+  display: none;
+}
+
+html[data-gf-network-offline="false"][data-gf-server-disconnected="true"]
+.server-off-indicator,
+html[data-gf-network-offline="true"]
+.wifi-off-indicator {
+  display: block;
+  animation: gf-server-off-blink 1s ease-in-out 5s infinite both;
+}
+
+@keyframes gf-server-off-blink {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -334,6 +411,14 @@ html.dark .form-label {
   [data-sonner-toast] {
     transition: none !important;
   }
+
+  html[data-gf-network-offline="false"][data-gf-server-disconnected="true"]
+    .server-off-indicator,
+  html[data-gf-network-offline="true"] .wifi-off-indicator {
+    animation: none !important;
+    opacity: 1;
+    display: block;
+  }
 }
 
 .app-page {
@@ -344,8 +429,10 @@ html.dark .form-label {
 
 .inventory-add-button {
   position: fixed !important;
-  left: max(1.25rem, calc(env(safe-area-inset-left) + 1rem));
+  left: 50%;
+  right: auto;
   bottom: max(1.25rem, calc(env(safe-area-inset-bottom) + 1rem));
+  transform: translateX(-50%);
   z-index: 60;
   box-shadow: 0 8px 24px rgb(0 0 0 / 32%);
 }
@@ -549,6 +636,13 @@ html.dark .form-label {
     background: #ffffff !important;
     box-shadow: none !important;
     break-inside: avoid;
+  }
+
+  .app-dialog-content:has(.order-receipt-card.print-target) {
+    position: static !important;
+    max-height: none !important;
+    overflow: visible !important;
+    transform: none !important;
   }
 
   .receipt-print-title {

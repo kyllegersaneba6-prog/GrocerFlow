@@ -292,15 +292,8 @@ class InventoryState(AuthState):
         """Page-load and refresh handler, guarded before querying product data."""
         authorized, redirect_to = await self._authorize_inventory()
         if not authorized:
+            self.pending_navigation = ""
             return rx.redirect(redirect_to or "/login")
-        try:
-            shared_state = await self.get_state(OrderInventorySyncState)
-            if not await shared_state._link_admin_client():
-                return rx.redirect("/login")
-        except Exception:
-            self.notice = "Live inventory updates could not be connected. Please reload."
-            self.notice_kind = "error"
-            return rx.toast.error(self.notice)
         self.is_loading = True
         try:
             await self._refresh_products()
@@ -311,6 +304,7 @@ class InventoryState(AuthState):
             return rx.toast.error(self.notice)
         finally:
             self.is_loading = False
+            self.pending_navigation = ""
         return None
 
     async def begin_create(self) -> EventSpec | None:

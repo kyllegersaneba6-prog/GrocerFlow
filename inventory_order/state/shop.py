@@ -252,7 +252,6 @@ class ShopState(AuthState):
             authorized, redirect_to = await self._authorize_user()
             if not authorized:
                 return rx.redirect(redirect_to or "/login")
-            await self._link_user_notification_feed()
             self.notice = ""
             self.notice_kind = "info"
             await self._refresh_catalog_and_cart()

@@ -20,6 +20,23 @@ def app_toast_provider() -> rx.Component:
     )
 
 
+def app_logo(
+    *,
+    size: str,
+    alt: str = "GrocerFlow logo",
+) -> rx.Component:
+    """Render the same SVG mark used by the browser favicon."""
+    return rx.image(
+        src="/favicon.svg",
+        alt=alt,
+        width=size,
+        height=size,
+        object_fit="contain",
+        flex_shrink="0",
+        class_name="app-brand-logo",
+    )
+
+
 def user_nav_button(
     label: str,
     href: str,
@@ -48,6 +65,29 @@ def user_nav_button(
         ],
         disabled=AuthState.pending_navigation != "",
         **button_props,
+    )
+
+
+def admin_nav_button(
+    label: str,
+    href: str,
+    destination: str,
+    *,
+    variant: str = "solid",
+    size: str = "2",
+    class_name: str | None = None,
+) -> rx.Component:
+    """Show the same immediate route-loading feedback on Admin navigation."""
+    return rx.button(
+        label,
+        on_click=[
+            AuthState.begin_admin_navigation(destination),
+            rx.redirect(href),
+        ],
+        disabled=AuthState.pending_navigation != "",
+        variant=variant,
+        size=size,
+        class_name=class_name,
     )
 
 
@@ -104,14 +144,10 @@ def _notifications_menu() -> rx.Component:
             rx.button(
                 rx.hstack(
                     rx.icon("bell", size=18),
-                    rx.cond(
-                        projection.unread_count > 0,
-                        rx.badge(
-                            projection.unread_count,
-                            color_scheme="indigo",
-                            variant="solid",
-                        ),
-                        rx.fragment(),
+                    rx.badge(
+                        projection.unread_count,
+                        color_scheme="indigo",
+                        variant="solid",
                     ),
                     align="center",
                     spacing="2",
@@ -127,15 +163,11 @@ def _notifications_menu() -> rx.Component:
                 rx.hstack(
                     rx.text("Notifications", weight="bold", size="3"),
                     rx.spacer(),
-                    rx.cond(
-                        projection.unread_count > 0,
-                        rx.badge(
-                            projection.unread_count,
-                            " unread",
-                            color_scheme="indigo",
-                            variant="soft",
-                        ),
-                        rx.fragment(),
+                    rx.badge(
+                        projection.unread_count,
+                        " unread",
+                        color_scheme="indigo",
+                        variant="soft",
                     ),
                     width="100%",
                     align="center",
@@ -178,16 +210,15 @@ def _nav_item(
     active: str,
     role: Role,
 ) -> rx.Component:
-    """Render one navigation item, with pending feedback for User pages."""
+    """Render role-specific navigation with immediate loading feedback."""
     if role == "admin":
-        return rx.link(
-            rx.button(
-                label,
-                variant="solid" if key == active else "ghost",
-                size="2",
-                class_name="app-nav-button",
-            ),
-            href=href,
+        return admin_nav_button(
+            label,
+            href,
+            key,
+            variant="solid" if key == active else "ghost",
+            size="2",
+            class_name="app-nav-button",
         )
 
     return user_nav_button(
@@ -317,14 +348,7 @@ def app_header(
     return rx.box(
         rx.flex(
             rx.hstack(
-                rx.center(
-                    rx.text("GF", weight="bold", color="white", size="3"),
-                    width="2.5rem",
-                    height="2.5rem",
-                    border_radius="0.75rem",
-                    background_color="var(--accent-9)",
-                    flex_shrink="0",
-                ),
+                app_logo(size="2.5rem", alt=""),
                 rx.vstack(
                     rx.text("GrocerFlow", weight="bold", size="3", class_name="app-brand-name"),
                     rx.text(
@@ -395,4 +419,19 @@ def loading_shell(message: str = "Checking access…") -> rx.Component:
         width="100%",
         background_color="var(--gray-2)",
         class_name="auth-loading-shell app-loading-state",
+    )
+
+
+def content_loading_state(message: str) -> rx.Component:
+    """Match the centered User page loader while keeping the shared header visible."""
+    return rx.center(
+        rx.vstack(
+            rx.spinner(size="3"),
+            rx.text(message, color="gray"),
+            align="center",
+            spacing="3",
+        ),
+        min_height="65vh",
+        width="100%",
+        class_name="app-loading-state",
     )
